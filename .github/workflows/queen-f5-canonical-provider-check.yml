@@ -141,7 +141,7 @@ jobs:
           const age=Date.now()-Date.parse(quota.observed_at);
           if(!(age>=0&&age<=120000&&quota.free_plan_verified===true&&quota.workers_paid_absent===true&&quota.used_neurons<=5000))throw Error('F5_QUOTA_DENY');
           const original="const normalizeMicroareaSnapshot=source=>{const officialId=String(source.officialId||'');const oldId=String(source.oldId||'');return source.rows.filter("+SLOTS['hive-field'].original+");};\nfunction unwrapRpc(data){return data;}\nexport {normalizeMicroareaSnapshot};\n";
-          const message=requestFor('hive-field',original)+"\nStrict vocabulary: use only existing p, product, String, id, name, officialId, oldId, trim, toLocaleLowerCase, toLowerCase, true, false, return. For missing values use the empty string already shown, not null or undefined. Use only the original string literals. Return a single arrow predicate. This is synthetic, not product source.";
+          const message=requestFor('hive-field',original)+"\nStrict vocabulary: use only existing p, product, String, id, name, officialId, oldId, trim, toLocaleLowerCase, toLowerCase, true, false, return. For missing values use the empty string already shown, not null or undefined. Use only the original string literals. Return a single arrow predicate. Decide in order: official ID is an unconditional keep, even if its name is Royaldep; only for a non-official row, reject the old ID or a trimmed case-insensitive exact alias; otherwise keep it. Boolean grouping matters: the official keep must never be subject to either rejection condition. Convert each ID to a string consistently. Do not add a block or mutate a row. This is synthetic, not product source.";
           fs.writeFileSync(path.join(root,'f5-source.txt'),original,{mode:0o600});
           fs.writeFileSync(path.join(root,'f5-request.json'),JSON.stringify({message,context:{scope:'sandbox informational source proposal only',project:'hive-field',no_actions:true}}),{mode:0o600});
           JS
@@ -175,8 +175,29 @@ jobs:
           // receive read access for the isolated unprivileged container.
           fs.chmodSync(dir,0o755);
           for(const name of ['candidate.mjs','test.mjs'])fs.chmodSync(path.join(dir,name),0o644);
+          // Synthetic fixture control, not the model result. Same independent tests.
+          const fixture=buildCandidate('hive-field',fs.readFileSync(path.join(root,'f5-source.txt'),'utf8'),"p=>String(p?.id||'')===officialId||(String(p?.id||'')!==oldId&&String(p?.name||'').trim().toLocaleLowerCase('it-IT')!=='royaldep')");
+          if(!fixture)throw Error('F5_REFERENCE_FIXTURE_DENY');
+          const control=path.join(root,'f5-reference');
+          fs.mkdirSync(control,{mode:0o755});
+          fs.chmodSync(control,0o755);
+          fs.writeFileSync(path.join(control,'candidate.mjs'),fixture);
+          fs.copyFileSync(path.join(dir,'test.mjs'),path.join(control,'test.mjs'));
+          for(const n of ['candidate.mjs','test.mjs'])fs.chmodSync(path.join(control,n),0o644);
           console.log('F5_CANONICAL_S14_SLOT=PASS');
           JS
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --user 65534:65534 --mount "type=bind,source=$RUNNER_TEMP/f5-reference,target=/test,readonly" --workdir /test node:22-alpine node --test test.mjs > "$RUNNER_TEMP/f5-reference.log" 2>&1
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+ --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --user 65534:65534 --mount "type=bind,source=$RUNNER_TEMP/f5-canonical,target=/test,readonly" --workdir /test node:22-alpine node --test test.mjs > "$RUNNER_TEMP/f5-canonical.log" 2>&1 || rc=$?
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f5-canonical.log" || { echo F5_SYNTHETIC_TEST_OUTPUT_UNAVAILABLE; exit 8; }
+          grep -E '^(not ok [0-9]+ - |ok [0-9]+ - |  (name|code): )' "$RUNNER_TEMP/f5-canonical.log" | cut -c1-160 || true
+          test "$rc" = 0
+          echo F5_CANONICAL_SYNTHETIC_PROVIDER_QUALIFICATION=PASS
+          echo F5_NO_PRODUCT_WRITES_NO_OWNER_MANDATE_NO_TRAINING=TRUE
+      - name: Cleanup
+        if: always()
+        run: rm -rf private-hive "$RUNNER_TEMP/f5-reference" "$RUNNER_TEMP/f5-reference.log" "$RUNNER_TEMP/f5-canonical" "$RUNNER_TEMP/f5-canonical.log" "$RUNNER_TEMP/f5-source.txt" "$RUNNER_TEMP/f5-request.json" "$RUNNER_TEMP/f5-response.json" "$RUNNER_TEMP/f5-queen-get.json" "$RUNNER_TEMP/s14-independent-free-quota.json"
+ "$RUNNER_TEMP/f5-reference.log"
+          echo F5_SYNTHETIC_REFERENCE_CONTROL=PASS
           rc=0
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --user 65534:65534 --mount "type=bind,source=$RUNNER_TEMP/f5-canonical,target=/test,readonly" --workdir /test node:22-alpine node --test test.mjs > "$RUNNER_TEMP/f5-canonical.log" 2>&1 || rc=$?
           grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f5-canonical.log" || { echo F5_SYNTHETIC_TEST_OUTPUT_UNAVAILABLE; exit 8; }
