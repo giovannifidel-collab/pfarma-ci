@@ -325,8 +325,24 @@ jobs:
           const response=await fetch('https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2',{method:'POST',redirect:'error',headers:{'content-type':'application/json','CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET,'X-Queen-CI-OIDC':oidc},body:JSON.stringify({action:'settle-field-sandbox',run_id:Number(e.GITHUB_RUN_ID),run_attempt:Number(e.GITHUB_RUN_ATTEMPT),public_sha:e.GITHUB_SHA,reservation_key:proposal.reservation_key,candidate_sha256:proposal.candidate_sha256,test_receipt_sha256:t.receipt_sha256,regression_tests:1,holdout_tests:4})});
           const x=await response.json().catch(()=>null);
           if(!response.ok||x?.ok!==true||x.decision!=='FIELD_SANDBOX_VERIFIED'||!x.event_id||x.project_writes!==false||x.school_training!==false)throw Error('CONVERGENCE_FIELD_TERMINAL_DENIED');
+          if(x.review_artifact!==true||x.private_pr_created!==false||x.reservation_key!==proposal.reservation_key||!Number.isSafeInteger(x.event_id))throw Error('CONVERGENCE_REVIEW_PROOF_MISSING');
+          fs.writeFileSync(path.join(e.RUNNER_TEMP,'queen-convergence-field-terminal.json'),JSON.stringify({kind:'queen.convergence.review.verified',event_id:x.event_id,reservation_key:x.reservation_key,owner_run_id:Number(e.GITHUB_RUN_ID)}),{mode:0o600,flag:'wx'});
           console.log('CONVERGENCE_FIELD_SANDBOX_NEON_EVENT='+x.event_id);
+          JS
+      - name: Return verified review to existing S1 Cognitive Core
+        if: inputs.approve_convergence_mandate == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const e=process.env,d=JSON.parse(fs.readFileSync(path.join(e.RUNNER_TEMP,'queen-convergence-field-terminal.json'),'utf8'));
+          if(d.kind!=='queen.convergence.review.verified'||d.owner_run_id!==Number(e.GITHUB_RUN_ID)||!Number.isSafeInteger(d.event_id)||!(/^[a-f0-9]{64}$/).test(d.reservation_key||''))throw Error('CONVERGENCE_S1_RECEIPT_DENIED');
+          const r=await fetch('https://api.github.com/repos/giovannifidel-collab/pfarma-ci/dispatches',{method:'POST',redirect:'error',headers:{authorization:'Bearer '+e.GH_TOKEN,accept:'application/vnd.github+json','content-type':'application/json','user-agent':'Queen-Owner-Convergence','x-github-api-version':'2022-11-28'},body:JSON.stringify({event_type:'queen-cycle',client_payload:{schema:'hive.event.v1',correlation_id:'v2-review-'+d.reservation_key,hop:0,max_hops:8,data:d}})});
+          if(r.status!==204)throw Error('CONVERGENCE_S1_DISPATCH_DENIED');
+          console.log('CONVERGENCE_EXISTING_S1_CONTINUATION_ENQUEUED=PASS');
           JS
       - name: Remove transient private source and proposal
         if: always()
-        run: rm -rf private-hive field-source "$RUNNER_TEMP/s14-independent-free-quota.json" "$RUNNER_TEMP/queen-convergence-field-proposal.json" "$RUNNER_TEMP/queen-convergence-field-test-receipt.json"
+        run: rm -rf private-hive field-source "$RUNNER_TEMP/s14-independent-free-quota.json" "$RUNNER_TEMP/queen-convergence-field-proposal.json" "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" "$RUNNER_TEMP/queen-convergence-field-terminal.json"
