@@ -1,0 +1,69 @@
+name: Queen F3 final guarded publication verification
+on:
+  push:
+    branches: [verify/queen-f3-field-requalification-20261128]
+    paths: ['.github/workflows/queen-f3-final-guarded-verification.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: de013a831cb194bbe2724f499b168930fff7edfa
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/pfarma-ci
+          ref: 7e103e77c157bd0102bda5896bed264b83dd50c5
+          persist-credentials: false
+          path: relay-source
+      - name: Verify exact relay and publication route boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = de013a831cb194bbe2724f499b168930fff7edfa
+          test "$(git -C relay-source rev-parse HEAD)" = 7e103e77c157bd0102bda5896bed264b83dd50c5
+          jq -e '.status=="CANDIDATE_NOT_ACTIVATABLE" and .limits.no_auto_merge and .limits.no_auto_deploy' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
+          python3 - <<'PY'
+          import yaml,subprocess
+          p='relay-source/.github/workflows/queen-s1-event-ingress.yml'
+          jobs=yaml.safe_load(open(p))['jobs']
+          steps=jobs['route']['steps']
+          for step in steps:
+              if 'run' in step:
+                  subprocess.run(['bash','-n'],input=step['run'],text=True,check=True)
+          byname={s.get('name'):s for s in steps}
+          s=byname['Execute durable action only after repository_dispatch']['run']
+          assert 'queen.convergence.review.publish' in s
+          assert 'publication_gate=="VERIFIED_ISOLATION"' in s
+          assert 'private_pr_created==false' in s and 'production_release==false' in s
+          assert 'review_publish_next' in byname['Dispatch dependent private draft through existing S1']['if']
+          for path in ['relay-source/.github/workflows/queen-owner-seven-day-mandate-v1.yml','relay-source/.github/workflows/queen-f3-branch-isolation-check.yml']:
+              y=yaml.safe_load(open(path))
+              for j in y['jobs'].values():
+                  for step in j.get('steps',[]):
+                      if 'run' not in step:continue
+                      run=step['run'];subprocess.run(['bash','-n'],input=run,text=True,check=True)
+                      if "<<'PY'\n" in run:compile(run.split("<<'PY'\n",1)[1].rsplit('\nPY',1)[0],path,'exec')
+          print('F3_EXISTING_S1_SYNTAX_BOUNDARY=PASS')
+          PY
+      - name: Networkless independent publication and regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C private-hive archive HEAD > "$RUNNER_TEMP/f3-source.tar"
+          chmod 644 "$RUNNER_TEMP/f3-source.tar"
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f3-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s12/tests/convergence-private-draft.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s10/tests/s10-final-consolidation-candidate.test.mjs ops/queen/s11/tests/s11-bounded-continuity.test.mjs' > "$RUNNER_TEMP/f3-test.log" 2>&1 || rc=$?
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f3-test.log"
+          test "$rc" = 0
+      - name: Clean private material
+        if: always()
+        run: rm -rf private-hive relay-source "$RUNNER_TEMP/f3-source.tar" "$RUNNER_TEMP/f3-test.log"
