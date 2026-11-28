@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 71439e4f9d48b4d302ca7875523fe3bac3870123
+          ref: 30b16efaf2bd7b919967f19b282cfc024fa7c7b1
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 71439e4f9d48b4d302ca7875523fe3bac3870123
+          test "$(git -C private-hive rev-parse HEAD)" = 30b16efaf2bd7b919967f19b282cfc024fa7c7b1
           jq -e '.status=="CANDIDATE_NOT_ACTIVATABLE" and .limits.no_auto_merge==true and .limits.no_auto_deploy==true' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           git -C private-hive archive HEAD > "$RUNNER_TEMP/f1-source.tar"
           chmod 644 "$RUNNER_TEMP/f1-source.tar"
