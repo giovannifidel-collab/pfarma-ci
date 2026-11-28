@@ -60,11 +60,15 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ISOLATION_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/f5-isolation-jobs.json"
           jq -e --argjson id "$ISOLATION_RUN_ID" '.id==$id and .repository.full_name=="giovannifidel-collab/pfarma-ci" and .path==".github/workflows/queen-f3-branch-isolation-check.yml" and .head_branch=="main" and .run_attempt==1 and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/f5-isolation-run.json" >/dev/null
           job="$(jq -er '.jobs|map(select(.name=="verify" and .conclusion=="success" and any(.steps[];.name=="Independently attest exact private review branch isolation" and .conclusion=="success")))|select(length==1)|.[0].id' "$RUNNER_TEMP/f5-isolation-jobs.json")"
-          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$RUNNER_TEMP/f5-isolation.log"
+          umask 077
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$RUNNER_TEMP/f5-isolation.log"
           python3 - <<'PYISO'
-          import os,json,pathlib,hashlib
+          import os,json,pathlib,hashlib,re
           p=pathlib.Path(os.environ['RUNNER_TEMP'])
-          matches=[x.split('F3_VERIFIED_ISOLATION_RECEIPT=',1)[1] for x in (p/'f5-isolation.log').read_text().splitlines() if 'F3_VERIFIED_ISOLATION_RECEIPT={' in x]
+          raw=(p/'f5-isolation.log').read_text()
+          assert len(raw)<5000000
+          raw=re.sub(r'\x1b\[[0-?]*[ -/]*[@-~]','',raw)
+          matches=[x.split('F3_VERIFIED_ISOLATION_RECEIPT=',1)[1] for x in raw.splitlines() if 'F3_VERIFIED_ISOLATION_RECEIPT={' in x]
           assert len(matches)==1
           r=json.loads(matches[0]);digest=r.pop('receipt_sha256')
           assert digest==os.environ['ISOLATION_DIGEST']==hashlib.sha256(json.dumps(r,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
