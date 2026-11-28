@@ -69,6 +69,9 @@ jobs:
           rc=0
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f3-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s12/tests/convergence-activation-readiness.test.mjs ops/queen/s14/tests/convergence-field-prompt.test.mjs ops/queen/s12/tests/convergence-goal.test.mjs ops/queen/memory/convergence-feedback.test.mjs ops/queen/school/tests/s12-evidence-review.test.mjs ops/queen/school/tests/s13-transfer-exam.test.mjs ops/queen/s12/tests/convergence-private-draft.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s10/tests/s10-final-consolidation-candidate.test.mjs ops/queen/s11/tests/s11-bounded-continuity.test.mjs' > "$RUNNER_TEMP/f3-test.log" 2>&1 || rc=$?
           grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f3-test.log"
+          if [ "$rc" != 0 ]; then
+            grep -E '^not ok [0-9]+ - |^  (error|code|failureType):' "$RUNNER_TEMP/f3-test.log" | cut -c1-200 || true
+          fi
           test "$rc" = 0
       - uses: actions/checkout@v4
         with:
