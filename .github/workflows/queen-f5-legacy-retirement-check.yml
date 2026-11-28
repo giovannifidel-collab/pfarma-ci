@@ -1,0 +1,46 @@
+name: Queen F5 obsolete bridge retirement verification
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f5-legacy-retirement-check.yml']
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7652894c2d9eddd3841b4e9f8ba487f1d361f0a3
+          persist-credentials: false
+          fetch-depth: 3
+          path: relay
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: c46e5f9af8fa9c11f7c71ff9154c51701f7b2d28
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - name: Verify only obsolete installer removed and active canonical paths unchanged
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import subprocess,pathlib
+          def git(*args):return subprocess.check_output(['git','-C','relay',*args],text=True).strip()
+          assert git('diff','--name-status','30953676c582105c06d12a917061c3291c3a61f2','HEAD').splitlines()==['D\t.github/workflows/queen-execution-bridge-install.yml','D\tops/queen-execution-bridge-install.sh']
+          for directory in ['relay','private-hive']:
+              r=subprocess.run(['git','-C',directory,'grep','-l','-F','queen-execution-bridge-install.sh','--','.github/workflows','cloudflare/functions'],capture_output=True,text=True)
+              assert r.returncode==1 and not r.stdout
+          dispatcher=pathlib.Path('relay/.github/workflows/hive-field-execution-dispatch.yml').read_text()
+          assert 'ai|proof) echo "EXECUTOR_REQUEST=DENIED_LEGACY_MUTATION_PATH_REQUIRES_CERTIFIED_DRAFT_ADAPTER"; exit 2' in dispatcher
+          assert 'preflight) mode="$requested_mode"' in dispatcher
+          for file in ['queen-s1-event-ingress.yml','queen-owner-seven-day-mandate-v1.yml','queen-f3-branch-isolation-check.yml','bootstrap.yml']:
+              assert pathlib.Path('relay/.github/workflows',file).is_file()
+          print('F5_OBSOLETE_BRIDGE_ONLY_REMOVED=PASS')
+          print('F5_NO_ACTIVE_INSTALLER_REFERENCES=PASS')
+          print('F5_LEGACY_MUTATION_DENIED_PREFLIGHT_PRESERVED=PASS')
+          print('F5_GLOBAL_PUBLIC_BOUNDARY_UNCHANGED=TRUE')
+          PY
