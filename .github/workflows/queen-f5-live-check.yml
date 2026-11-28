@@ -20,10 +20,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(tr -d '\n\r ' < hive-source-ref.txt)" = '5791b012cc702f59b702ab4d6fa19987ad64d4ba'
+          test "$(tr -d '\n\r ' < hive-source-ref.txt)" = 'c46e5f9af8fa9c11f7c71ff9154c51701f7b2d28'
           test "$GITHUB_RUN_ATTEMPT" = 1
-          BODY="$(jq -cn --arg id "f5-live-${GITHUB_RUN_ID}" '{event_type:"queen-cycle",client_payload:{schema:"hive.event.v1",correlation_id:$id,hop:0,max_hops:1,data:{}}}')"
+          BODY="$(jq -cn --arg id "f5-current-${GITHUB_RUN_ID}" '{event_type:"queen-cycle",client_payload:{schema:"hive.event.v1",correlation_id:$id,hop:0,max_hops:1,data:{}}}')"
           HTTP="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/$GITHUB_REPOSITORY/dispatches" -d "$BODY")"
           test "$HTTP" = 204
           echo "F5_EXISTING_S1_DISPATCH=PASS"
-          echo "F5_CORRELATION=f5-live-${GITHUB_RUN_ID}"
+          echo "F5_CORRELATION=f5-current-${GITHUB_RUN_ID}"
