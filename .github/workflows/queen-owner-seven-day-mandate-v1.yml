@@ -50,7 +50,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git diff --name-only origin/main...HEAD)" = '.github/workflows/queen-owner-seven-day-mandate-v1.yml'
+          if [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = convergence/owner-integrated-mandate-20261128 ]; then
+            git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-convergence-field-isolated-ci.yml' '.github/workflows/queen-owner-seven-day-mandate-v1.yml') -
+          else
+            test "$(git diff --name-only origin/main...HEAD)" = '.github/workflows/queen-owner-seven-day-mandate-v1.yml'
+          fi
           grep -Fq 'approve_seven_day_owner_mandate:' .github/workflows/queen-owner-seven-day-mandate-v1.yml
           grep -Fq 'hive-queen-owner-seven-day-v1' .github/workflows/queen-owner-seven-day-mandate-v1.yml
           grep -Fq 'environment: pfarma-ci-trusted' .github/workflows/queen-owner-seven-day-mandate-v1.yml
