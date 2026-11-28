@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: dc6ca3daccef6b8477896de009e27c92540135cb
+          ref: 8b31b545868ef271f8c654226fe9492977c57626
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -22,11 +22,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = dc6ca3daccef6b8477896de009e27c92540135cb
+          test "$(git -C private-hive rev-parse HEAD)" = 8b31b545868ef271f8c654226fe9492977c57626
           jq -e '.schema=="queen.final-autonomy-activation.v1" and .status=="CANDIDATE_NOT_ACTIVATABLE" and .entrypoint.owner_action_count==1 and (.required_before_owner_activation|length)==7 and (.required_after_single_owner_activation|length)==7' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           echo FINAL_ACTIVATION_CONTRACT_SOURCE_ONLY=PASS
           rc=0
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs > "$RUNNER_TEMP/mandate-tests.log" 2>&1 || rc=$?
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs > "$RUNNER_TEMP/mandate-tests.log" 2>&1 || rc=$?
           grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/mandate-tests.log"
           rm -f "$RUNNER_TEMP/mandate-tests.log"
           test "$rc" = 0
@@ -77,7 +77,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD:.github/workflows/queen-owner-seven-day-mandate-v1.yml)" = 9862fe1bf4487b01ce6e21f5fee766879d212b27
+          test "$(git rev-parse HEAD:.github/workflows/queen-owner-seven-day-mandate-v1.yml)" = f4ddf274f7e519f201cadac7ef727b1511d92a86
           python3 - <<'PY'
           import yaml,subprocess
           p='.github/workflows/queen-owner-seven-day-mandate-v1.yml'
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: dc6ca3daccef6b8477896de009e27c92540135cb
+          ref: 8b31b545868ef271f8c654226fe9492977c57626
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = dc6ca3daccef6b8477896de009e27c92540135cb
+          test "$(git -C private-hive rev-parse HEAD)" = 8b31b545868ef271f8c654226fe9492977c57626
           test "$(git -C giovanni-source rev-parse HEAD)" = 4f67bda2e1bf63db12c1d9d7311b57f12b7bc707
           node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-source .
           jq -e '.scope=="SOURCE_FIXTURE_ONLY" and .receipt.project=="project-giovanni" and .receipt.model_calls==0 and .receipt.regression_tests==6 and .receipt.holdout_tests==4 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-source-candidate.json" >/dev/null
@@ -125,3 +125,34 @@ jobs:
       - name: Cleanup private fixture
         if: always()
         run: rm -rf private-hive giovanni-source "$RUNNER_TEMP/queen-convergence-source-candidate.json"
+  field-functional-source:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 8b31b545868ef271f8c654226fe9492977c57626
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: 4fb73f9d6029e2657761e0d827e20fdbabd91edc
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: field-source
+      - name: Current exact Field source functional baseline and holdouts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = 8b31b545868ef271f8c654226fe9492977c57626
+          test "$(git -C field-source rev-parse HEAD)" = 4fb73f9d6029e2657761e0d827e20fdbabd91edc
+          node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
+          jq -e '.receipt.mode=="authored_harness_fixture_not_model_evidence" and .receipt.model_calls==0 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
+          echo CONVERGENCE_FIELD_CURRENT_SOURCE_FIXTURE_ONLY=PASS
+      - name: Cleanup private source and test receipt
+        if: always()
+        run: rm -rf private-hive field-source "$RUNNER_TEMP/queen-convergence-field-test-receipt.json"
