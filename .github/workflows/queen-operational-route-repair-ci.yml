@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 119af3d78f7433e4cc31a5eeec195b091626bfac
+          ref: 37573d2ae2f97e9e46ed93c97e40b4406ed29ac3
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -23,9 +23,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 119af3d78f7433e4cc31a5eeec195b091626bfac
-          git -C private-hive diff --name-only 18ddf0eeab5bb73e2ddd725260550f28ae82fdef HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/api/queen-command.js ops/queen/s14/queen-operational-route.test.mjs) -
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/family-cloud-execution.test.mjs ops/queen/s14/family-cloud-preflight.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s14/queen-informational-model-repair.test.mjs ops/queen/s14/s14-functional-proof.test.mjs
+          test "$(git -C private-hive rev-parse HEAD)" = 37573d2ae2f97e9e46ed93c97e40b4406ed29ac3
+          git -C private-hive diff --name-only a865120d1cf597ea212dd35ae830f693649e409b HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/api/queen-s8-workers-ai.js ops/queen/autopilot/s8/S8_POLICY.v1.json ops/queen/autopilot/s8/s8-workers-adapter.mjs ops/queen/autopilot/s8/tests/s8-workers-adapter.test.mjs) -
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/autopilot/s8/tests/*.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/family-cloud-execution.test.mjs ops/queen/s14/family-cloud-preflight.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s14/queen-informational-model-repair.test.mjs ops/queen/s14/s14-functional-proof.test.mjs
           echo QUEEN_OPERATIONAL_ROUTE_SOURCE_CI=PASS
       - name: Enumerate remaining retired-model references for later review only
         shell: bash
