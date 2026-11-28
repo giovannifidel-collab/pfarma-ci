@@ -14,23 +14,23 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 155abf95ee6c7c8c8aa8d96a0db246d7bba88375
+          ref: 5b461724be558dca32f614455f3f45805afa21db
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/pfarma-ci
-          ref: 6f99db98eb778ed6545eb8f31d4f6ba4b9ad68c1
+          ref: 28f97c2fcbccc779e462ee4fd524d9cc330cb977
           persist-credentials: false
           path: relay-source
       - name: Verify exact relay and publication route boundaries
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 155abf95ee6c7c8c8aa8d96a0db246d7bba88375
-          test "$(git -C relay-source rev-parse HEAD)" = 6f99db98eb778ed6545eb8f31d4f6ba4b9ad68c1
-          jq -e '.status=="CANDIDATE_NOT_ACTIVATABLE" and .limits.no_auto_merge and .limits.no_auto_deploy' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
+          test "$(git -C private-hive rev-parse HEAD)" = 5b461724be558dca32f614455f3f45805afa21db
+          test "$(git -C relay-source rev-parse HEAD)" = 28f97c2fcbccc779e462ee4fd524d9cc330cb977
+          jq -e '.status=="EVIDENCE_GATED" and .limits.no_auto_merge and .limits.no_auto_deploy' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           python3 - <<'PY'
           import yaml,subprocess
           p='relay-source/.github/workflows/queen-s1-event-ingress.yml'
@@ -52,6 +52,12 @@ jobs:
                       if 'run' not in step:continue
                       run=step['run'];subprocess.run(['bash','-n'],input=run,text=True,check=True)
                       if "<<'PY'\n" in run:compile(run.split("<<'PY'\n",1)[1].rsplit('\nPY',1)[0],path,'exec')
+          ready=yaml.safe_load(open('relay-source/.github/workflows/queen-f5-readiness-certification.yml'))
+          assert ready['permissions']=={'contents':'read','actions':'read'} and len(ready['jobs'])==1
+          assert 'repository_dispatch' in (ready.get('on') or ready.get(True))
+          for step in ready['jobs']['verify']['steps']:
+              if 'run' in step:subprocess.run(['bash','-n'],input=step['run'],text=True,check=True)
+          print('F5_MAIN_READINESS_WORKFLOW_SYNTAX=PASS')
           print('F3_EXISTING_S1_SYNTAX_BOUNDARY=PASS')
           PY
       - name: Networkless independent publication and regression tests
@@ -61,13 +67,13 @@ jobs:
           git -C private-hive archive HEAD > "$RUNNER_TEMP/f3-source.tar"
           chmod 644 "$RUNNER_TEMP/f3-source.tar"
           rc=0
-          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f3-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s14/tests/convergence-field-prompt.test.mjs ops/queen/s12/tests/convergence-goal.test.mjs ops/queen/memory/convergence-feedback.test.mjs ops/queen/school/tests/s12-evidence-review.test.mjs ops/queen/school/tests/s13-transfer-exam.test.mjs ops/queen/s12/tests/convergence-private-draft.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s10/tests/s10-final-consolidation-candidate.test.mjs ops/queen/s11/tests/s11-bounded-continuity.test.mjs' > "$RUNNER_TEMP/f3-test.log" 2>&1 || rc=$?
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f3-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s12/tests/convergence-activation-readiness.test.mjs ops/queen/s14/tests/convergence-field-prompt.test.mjs ops/queen/s12/tests/convergence-goal.test.mjs ops/queen/memory/convergence-feedback.test.mjs ops/queen/school/tests/s12-evidence-review.test.mjs ops/queen/school/tests/s13-transfer-exam.test.mjs ops/queen/s12/tests/convergence-private-draft.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s10/tests/s10-final-consolidation-candidate.test.mjs ops/queen/s11/tests/s11-bounded-continuity.test.mjs' > "$RUNNER_TEMP/f3-test.log" 2>&1 || rc=$?
           grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f3-test.log"
           test "$rc" = 0
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 492b516879208e2c53f156c1de9be28b10ee27ff
+          ref: 93e7fb7491780e9b4bb01995974ae643a4494414
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -75,9 +81,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C field-source rev-parse HEAD)" = 492b516879208e2c53f156c1de9be28b10ee27ff
+          test "$(git -C field-source rev-parse HEAD)" = 93e7fb7491780e9b4bb01995974ae643a4494414
           node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
-          jq -e '.receipt.source_sha=="492b516879208e2c53f156c1de9be28b10ee27ff" and .receipt.source_blob=="2044ec543542cb82a50de657701376810ba509dc" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
+          jq -e '.receipt.source_sha=="93e7fb7491780e9b4bb01995974ae643a4494414" and .receipt.source_blob=="2044ec543542cb82a50de657701376810ba509dc" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
