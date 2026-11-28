@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 18ddf0eeab5bb73e2ddd725260550f28ae82fdef
+          ref: 55440eeb05d6c13a48c8db079b2f5baa7f79a819
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -28,7 +28,7 @@ jobs:
           SUITE: ${{ matrix.suite }}
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 18ddf0eeab5bb73e2ddd725260550f28ae82fdef
+          test "$(git -C private-hive rev-parse HEAD)" = 55440eeb05d6c13a48c8db079b2f5baa7f79a819
           case "$SUITE" in
             core) CMD='cd /tmp; node /project/ops/queen/core/validate-s1-core.mjs; node /project/ops/queen/school/validate-school.mjs';;
             autonomy) CMD='node --test ops/queen/autopilot/tests/*.test.mjs ops/queen/autopilot/s8/tests/*.test.mjs';;
@@ -65,11 +65,11 @@ jobs:
           GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
         run: |
           set -euo pipefail
-          SHA=18ddf0eeab5bb73e2ddd725260550f28ae82fdef
+          SHA=55440eeb05d6c13a48c8db079b2f5baa7f79a819
           test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = "$SHA"
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = "$SHA"
           gh api "repos/giovannifidel-collab/hive-alveare/commits/$SHA/check-runs" | jq -e '.check_runs|any(.name=="Cloudflare Pages" and .conclusion=="success")' >/dev/null
-          for ID in 46085516676 46088552254 46155912924 46155929628 46155952261 46155990396; do
+          for ID in 46085516676 46088552254 46155912924 46155929628 46155952261 46155990396 46159565812 46161391576 46164737244; do
             gh api "repos/giovannifidel-collab/pfarma-ci/actions/runs/$ID" | jq -e --argjson id "$ID" '.id==$id and .status=="completed" and .conclusion=="success" and .run_attempt==1' >/dev/null
             echo "MEGA_AUDIT_PRIOR_RUN=$ID PASS"
           done
@@ -89,6 +89,10 @@ jobs:
             test "$code" = 200
             jq -e '.ok==true' "$RUNNER_TEMP/runtime-audit.json" >/dev/null
           done
+          code="$(curl -sS --max-time 30 -o "$RUNNER_TEMP/runtime-audit.json" -w '%{http_code}' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2')"
+          test "$code" = 200
+          jq -e '.ok==true and .route=="owner-convergence-mandate-v2" and .activation_ready==false and .status=="NOT_REGISTERED"' "$RUNNER_TEMP/runtime-audit.json" >/dev/null
+          echo MEGA_AUDIT_V2_RUNTIME_DEPLOYED_AND_INACTIVE=PASS
           rm -f "$RUNNER_TEMP/runtime-audit.json"
           echo MEGA_AUDIT_RUNTIME_READBACK=PASS
       - name: Cleanup
