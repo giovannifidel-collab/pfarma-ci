@@ -1,0 +1,35 @@
+name: Queen F1 independent source verification
+on:
+  push:
+    branches: [verify/queen-f1-recovery-20261128]
+    paths: ['.github/workflows/queen-f1-recovery-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 75e1b7f8a75356ae764a74b3e786fff6e49af615
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - name: Verify source and execute isolated recovery regression tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = 75e1b7f8a75356ae764a74b3e786fff6e49af615
+          jq -e '.status=="CANDIDATE_NOT_ACTIVATABLE" and .limits.no_auto_merge==true and .limits.no_auto_deploy==true' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
+          git -C private-hive archive HEAD > "$RUNNER_TEMP/f1-source.tar"
+          chmod 644 "$RUNNER_TEMP/f1-source.tar"
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f1-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs' > "$RUNNER_TEMP/f1-test.log" 2>&1 || rc=$?
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f1-test.log"
+          test "$rc" = 0
+      - name: Cleanup private test material
+        if: always()
+        run: rm -rf private-hive "$RUNNER_TEMP/f1-source.tar" "$RUNNER_TEMP/f1-test.log"
