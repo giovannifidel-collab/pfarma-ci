@@ -41,11 +41,11 @@ jobs:
           aid,project=found[0]
           assert project.get('source',{}).get('config',{}).get('production_branch')=='main'
           ds=get('/accounts/'+aid+'/pages/projects/hive-alveare/deployments?per_page=10&env=production')
-          matches=[d for d in ds['result'] if d.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')=='488c1b360aab132887dc5e9dba1f85cc4bb23fce']
+          matches=[d for d in ds['result'] if d.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')=='c46e5f9af8fa9c11f7c71ff9154c51701f7b2d28']
           print('F5_EXACT_PRODUCTION_MATCHES='+str(len(matches)))
           print('F5_EXACT_PRODUCTION_STAGES='+','.join(str(d.get('latest_stage',{}).get('status','unknown')) for d in matches))
           canonical=project.get('canonical_deployment') or {}
-          assert canonical.get('environment')=='production' and canonical.get('latest_stage',{}).get('status')=='success' and canonical.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')=='488c1b360aab132887dc5e9dba1f85cc4bb23fce'
+          assert canonical.get('environment')=='production' and canonical.get('latest_stage',{}).get('status')=='success' and canonical.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')=='c46e5f9af8fa9c11f7c71ff9154c51701f7b2d28'
           rollback=[d for d in ds['result'] if d.get('environment')=='production' and d.get('id')!=canonical.get('id') and d.get('latest_stage',{}).get('status')=='success']
           assert rollback
           print('F5_EXACT_PRODUCTION=PASS')
