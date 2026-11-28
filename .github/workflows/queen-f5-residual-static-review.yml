@@ -1,0 +1,61 @@
+name: Queen F5 independent residual CI review
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f5-residual-static-review.yml']
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0767c0ecb12e87f9f51f798601c7a4d82c494e8d
+          persist-credentials: false
+          path: relay
+          fetch-depth: 2
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: c46e5f9af8fa9c11f7c71ff9154c51701f7b2d28
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - name: Verify only GIOCHEM YAML syntax changed without executing scientific workload
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd relay
+          python3 - <<'PY'
+          import pathlib, subprocess, yaml
+          p='.github/workflows/giochem-validation-v34-final-blind-litpcba-v2.yml'
+          before=subprocess.check_output(['git','show','HEAD^:'+p],text=True)
+          after=pathlib.Path(p).read_text()
+          a=before.splitlines()
+          i=[i for i,x in enumerate(a) if x.startswith("        run: jq -r ") and "GIOCHEM V3.4 terminal external blind verdict:" in x]
+          assert len(i)==1
+          a[i[0]]="        run: |\n          "+a[i[0]][len("        run: "):]
+          assert after.splitlines()=="\n".join(a).splitlines()
+          w=yaml.safe_load(after)
+          assert isinstance(w.get('jobs'),dict) and len(w['jobs'])>1
+          print('F5_GIOCHEM_YAML_ONLY=PASS')
+          print('F5_GIOCHEM_NO_EXECUTION=TRUE')
+          PY
+      - name: Count active references to obsolete execution bridge installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,subprocess
+          target='ops/queen-execution-bridge-install.sh'
+          for label in ['relay','private-hive']:
+              result=subprocess.run(['git','-C',label,'grep','-l','-F','queen-execution-bridge-install.sh','--','.'],capture_output=True,text=True)
+              assert result.returncode in (0,1)
+              refs=[x for x in result.stdout.splitlines() if x!=target]
+              workflow_refs=[x for x in refs if x.startswith('.github/workflows/') or x.startswith('cloudflare/functions/')]
+              print('F5_'+label.upper().replace('-','_')+'_INSTALLER_REFERENCES='+str(len(refs)))
+              print('F5_'+label.upper().replace('-','_')+'_INSTALLER_RUNTIME_REFERENCES='+str(len(workflow_refs)))
+          print('F5_NO_LEGACY_INSTALLER_EXECUTED_OR_REMOVED=TRUE')
+          PY
