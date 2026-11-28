@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 8b31b545868ef271f8c654226fe9492977c57626
+          ref: b410fbfbfadb192d2b41ac3153877566b101773c
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 8b31b545868ef271f8c654226fe9492977c57626
+          test "$(git -C private-hive rev-parse HEAD)" = b410fbfbfadb192d2b41ac3153877566b101773c
           jq -e '.schema=="queen.final-autonomy-activation.v1" and .status=="CANDIDATE_NOT_ACTIVATABLE" and .entrypoint.owner_action_count==1 and (.required_before_owner_activation|length)==7 and (.required_after_single_owner_activation|length)==7' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           echo FINAL_ACTIVATION_CONTRACT_SOURCE_ONLY=PASS
           rc=0
@@ -102,7 +102,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 8b31b545868ef271f8c654226fe9492977c57626
+          ref: b410fbfbfadb192d2b41ac3153877566b101773c
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -117,7 +117,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 8b31b545868ef271f8c654226fe9492977c57626
+          test "$(git -C private-hive rev-parse HEAD)" = b410fbfbfadb192d2b41ac3153877566b101773c
           test "$(git -C giovanni-source rev-parse HEAD)" = 4f67bda2e1bf63db12c1d9d7311b57f12b7bc707
           node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-source .
           jq -e '.scope=="SOURCE_FIXTURE_ONLY" and .receipt.project=="project-giovanni" and .receipt.model_calls==0 and .receipt.regression_tests==6 and .receipt.holdout_tests==4 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-source-candidate.json" >/dev/null
@@ -133,7 +133,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 8b31b545868ef271f8c654226fe9492977c57626
+          ref: b410fbfbfadb192d2b41ac3153877566b101773c
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -148,7 +148,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 8b31b545868ef271f8c654226fe9492977c57626
+          test "$(git -C private-hive rev-parse HEAD)" = b410fbfbfadb192d2b41ac3153877566b101773c
           test "$(git -C field-source rev-parse HEAD)" = 4fb73f9d6029e2657761e0d827e20fdbabd91edc
           node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
           jq -e '.receipt.mode=="authored_harness_fixture_not_model_evidence" and .receipt.model_calls==0 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
