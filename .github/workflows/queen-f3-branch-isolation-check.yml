@@ -3,7 +3,7 @@ run-name: Queen F3 isolation 07cf51a68c6f563fdd8450ff6a4794e21613ac08 98fa441954
 on:
   push:
     branches: [main]
-    paths: ['hive-source-ref.txt']
+    paths: ['hive-source-ref.txt', '.github/workflows/queen-f3-branch-isolation-check.yml']
   repository_dispatch:
     types: [queen-f3-isolation-check]
 permissions:
@@ -96,17 +96,44 @@ jobs:
               runs=gh('/actions/runs?head_sha='+GUARD+'&per_page=100')
               check(runs['total_count']==0,'F3_CANARY_WORKFLOW_STARTED')
               p=ver('/v9/projects/'+PROJECT,{})
-              check(p['id']==PROJECT and p['accountId']==TEAM and p.get('link',{}).get('type')=='github','F3_VERCEL_LINK')
-              link=p['link']
-              check(link.get('repo')=='hive-field' and link.get('org')=='giovannifidel-collab' and link.get('productionBranch')=='main','F3_VERCEL_GIT_SCOPE')
-              check('deployHooks' in link and isinstance(link['deployHooks'],list),'F3_VERCEL_HOOK_INVENTORY')
-              check(all(x.get('ref')=='main' for x in link['deployHooks']),'F3_VERCEL_UNRECOGNIZED_DEPLOY_HOOK')
+              check(p['id']==PROJECT and p['accountId']==TEAM,'F3_VERCEL_PROJECT_IDENTITY')
+              link=p.get('link')
+              if link:
+                  check(link.get('type')=='github' and link.get('repo')=='hive-field' and link.get('org')=='giovannifidel-collab' and link.get('productionBranch')=='main','F3_VERCEL_GIT_SCOPE')
+                  check('deployHooks' in link and isinstance(link['deployHooks'],list),'F3_VERCEL_HOOK_INVENTORY')
+                  check(all(x.get('ref')=='main' for x in link['deployHooks']),'F3_VERCEL_UNRECOGNIZED_DEPLOY_HOOK')
+                  deployment_mode='GIT_LINKED_GUARDED'
+              else:
+                  # A project detached from Git cannot start builds from a Git ref.
+                  # Verify that no other project in the same team is connected to Field.
+                  all_projects=ver('/v9/projects',{'limit':100})
+                  check(isinstance(all_projects.get('projects'),list) and not all_projects.get('pagination',{}).get('next'),'F3_TEAM_PROJECT_INVENTORY')
+                  check(any(q.get('id')==PROJECT for q in all_projects['projects']),'F3_PROJECT_NOT_IN_TEAM')
+                  for q in all_projects['projects']:
+                      l=q.get('link') or {}
+                      check(not (l.get('repo')=='hive-field' and l.get('org')=='giovannifidel-collab'),'F3_UNEXPECTED_FIELD_GIT_LINK')
+                  check(not p.get('deployHooks'),'F3_UNEXPECTED_PROJECT_DEPLOY_HOOK')
+                  deployment_mode='DETACHED_GIT_EXPLICIT_RELEASE_POINTER'
+              # Existing explicit production relay remains unchanged and cannot be triggered
+              # by creation of a branch or draft in Field. Inspect exact current source.
+              relay='giovannifidel-collab/pfarma-ci'
+              relsha=os.environ['GITHUB_SHA']
+              release=gh('/contents/.github/workflows/hive-field-private-source-vercel.yml?ref='+relsha,relay)
+              release_text=base64.b64decode(release['content']).decode()
+              release_y=yaml.safe_load(release_text)
+              triggers=release_y.get('on',release_y.get(True,{}))
+              check(isinstance(triggers,dict) and set(triggers)=={'push','workflow_dispatch'} and triggers['push']=={'branches':['main'],'paths':['hive-field-source-ref.txt']},'F3_RELEASE_TRIGGER_SCOPE')
+              release_pointer=gh('/contents/hive-field-source-ref.txt?ref='+relsha,relay)
+              release_sha=base64.b64decode(release_pointer['content']).decode().strip()
+              check(re.fullmatch('[a-f0-9]{40}',release_sha) is not None and release_sha!=GUARD,'F3_RELEASE_POINTER_SCOPE')
+              legacy=gh('/contents/.github/workflows/hive-field-execution-dispatch.yml?ref='+relsha,relay)
+              check('EXECUTOR_REQUEST=DENIED_LEGACY_MUTATION_PATH_REQUIRES_CERTIFIED_DRAFT_ADAPTER' in base64.b64decode(legacy['content']).decode(),'F3_LEGACY_WRITER_NOT_DISABLED')
               ds=ver('/v6/deployments',{'projectId':PROJECT,'meta-githubCommitRef':REF,'limit':100})
               check(isinstance(ds.get('deployments'),list) and len(ds['deployments'])==0,'F3_CANARY_DEPLOYMENT_STARTED_OR_UNFILTERED')
               ordinary=ver('/v6/deployments',{'projectId':PROJECT,'limit':100})
               check(any(x.get('readyState',x.get('state'))=='READY' and x.get('target') is None and x.get('meta',{}).get('githubCommitRef','') and not x['meta']['githubCommitRef'].startswith('queen-review-') for x in ordinary['deployments']),'F3_ORDINARY_PREVIEW_UNPROVEN')
               check(gh('/branches/main')['commit']['sha']==MAIN and gh('/git/ref/heads/'+REF)['object']['sha']==GUARD,'F3_SOURCE_CHANGED_DURING_CHECK')
-              receipt={'kind':'VERIFIED_BRANCH_ISOLATION','repository':REPO,'source_sha':MAIN,'config_blob':BLOB,'review_base_ref':REF,'review_base_sha':GUARD,'namespace':'queen-review-','production_branch':'main','preview_builds_started':0,'candidate_workflows_started':0,'ordinary_preview_preserved':True,'no_other_deployment_hooks':True,'independent_run_id':int(os.environ['GITHUB_RUN_ID']),'relay_sha':os.environ['GITHUB_SHA'],'hive_sha':hive,'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+              receipt={'kind':'VERIFIED_BRANCH_ISOLATION','repository':REPO,'source_sha':MAIN,'config_blob':BLOB,'review_base_ref':REF,'review_base_sha':GUARD,'namespace':'queen-review-','production_branch':'main','deployment_mode':deployment_mode,'production_pointer_sha':release_sha,'production_workflow_blob':release['sha'],'preview_builds_started':0,'candidate_workflows_started':0,'ordinary_preview_preserved':True,'no_other_deployment_hooks':True,'independent_run_id':int(os.environ['GITHUB_RUN_ID']),'relay_sha':os.environ['GITHUB_SHA'],'hive_sha':hive,'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
               receipt['receipt_sha256']=hashlib.sha256(json.dumps(receipt,sort_keys=True,separators=(',',':')).encode()).hexdigest()
               print('F3_VERIFIED_ISOLATION_RECEIPT='+json.dumps(receipt,separators=(',',':')))
           except Exception as e:
