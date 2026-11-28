@@ -14,7 +14,7 @@ on:
         required: false
         default: false
       approve_convergence_mandate:
-        description: 'Owner: one V2 revocable seven-day mandate, max 6 missions / 12 model calls; isolated private drafts only; no merge, production deploy, secrets or paid services'
+        description: 'Owner: V2 seven days, exact Field Royaldep retention objective (private draft only), max 6 missions / 12 model calls; no merge, production deploy, secrets or paid services'
         type: boolean
         required: false
         default: false
@@ -274,7 +274,7 @@ jobs:
         if: inputs.approve_convergence_mandate == true
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 07cf51a68c6f563fdd8450ff6a4794e21613ac08
+          ref: f70e88e33b0e52c0a3d07d566583582edb2500d4
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -285,7 +285,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git -C private-hive rev-parse HEAD)" = "$CONVERGENCE_HIVE_SHA"
-          test "$(git -C field-source rev-parse HEAD)" = 07cf51a68c6f563fdd8450ff6a4794e21613ac08
+          test "$(git -C field-source rev-parse HEAD)" = f70e88e33b0e52c0a3d07d566583582edb2500d4
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
@@ -409,7 +409,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git -C private-hive rev-parse HEAD)" = "$CONVERGENCE_HIVE_SHA"
-          test "$(git -C field-source rev-parse HEAD)" = 07cf51a68c6f563fdd8450ff6a4794e21613ac08
+          test "$(git -C field-source rev-parse HEAD)" = f70e88e33b0e52c0a3d07d566583582edb2500d4
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
