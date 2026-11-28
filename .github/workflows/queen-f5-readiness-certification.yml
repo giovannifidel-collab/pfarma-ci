@@ -1,0 +1,384 @@
+name: Queen F5 exact independent readiness certification
+run-name: Queen F5 exact readiness ${{ github.event.client_payload.hive_sha }}
+on:
+  repository_dispatch:
+    types: [queen-f5-readiness-check]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: queen-f5-readiness
+  cancel-in-progress: false
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main' && github.event_name == 'repository_dispatch'
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 12
+    env:
+      EXPECTED_HIVE: ${{ github.event.client_payload.hive_sha }}
+      ISOLATION_RUN_ID: ${{ github.event.client_payload.isolation_run_id }}
+      ISOLATION_DIGEST: ${{ github.event.client_payload.isolation_receipt_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: ${{ github.event.client_payload.hive_sha }}
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/pfarma-ci
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          path: relay-source
+      - name: Verify exact sources and existing execution boundaries
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = "$EXPECTED_HIVE"
+          test "$(git -C relay-source rev-parse HEAD)" = "$GITHUB_SHA"
+          [[ "$EXPECTED_HIVE" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$ISOLATION_RUN_ID" =~ ^[1-9][0-9]*$ ]]
+          [[ "$ISOLATION_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(cat relay-source/hive-source-ref.txt | tr -d '\r\n')" = "$EXPECTED_HIVE"
+          test ! -e relay-source/ops/queen-execution-bridge-install.sh
+          test ! -e relay-source/.github/workflows/queen-execution-bridge-install.yml
+          grep -Fq 'DENIED_LEGACY_MUTATION_PATH_REQUIRES_CERTIFIED_DRAFT_ADAPTER' relay-source/.github/workflows/hive-field-execution-dispatch.yml
+          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = "$EXPECTED_HIVE"
+          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          policy="$(GH_TOKEN="$SOURCE_TOKEN" gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s12/convergence-owner-mandate.mjs?ref=$EXPECTED_HIVE" --jq .sha)"
+          [[ "$policy" =~ ^[a-f0-9]{40}$ ]]
+          echo "EXPECTED_POLICY_BLOB=$policy" >> "$GITHUB_ENV"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ISOLATION_RUN_ID" > "$RUNNER_TEMP/f5-isolation-run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ISOLATION_RUN_ID/jobs?per_page=100" > "$RUNNER_TEMP/f5-isolation-jobs.json"
+          jq -e --argjson id "$ISOLATION_RUN_ID" '.id==$id and .repository.full_name=="giovannifidel-collab/pfarma-ci" and .path==".github/workflows/queen-f3-branch-isolation-check.yml" and .head_branch=="main" and .run_attempt==1 and .status=="completed" and .conclusion=="success"' "$RUNNER_TEMP/f5-isolation-run.json" >/dev/null
+          job="$(jq -er '.jobs|map(select(.name=="verify" and .conclusion=="success" and any(.steps[];.name=="Independently attest exact private review branch isolation" and .conclusion=="success")))|select(length==1)|.[0].id' "$RUNNER_TEMP/f5-isolation-jobs.json")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job/logs" > "$RUNNER_TEMP/f5-isolation.log"
+          python3 - <<'PYISO'
+          import os,json,pathlib,hashlib
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])
+          matches=[x.split('F3_VERIFIED_ISOLATION_RECEIPT=',1)[1] for x in (p/'f5-isolation.log').read_text().splitlines() if 'F3_VERIFIED_ISOLATION_RECEIPT={' in x]
+          assert len(matches)==1
+          r=json.loads(matches[0]);digest=r.pop('receipt_sha256')
+          assert digest==os.environ['ISOLATION_DIGEST']==hashlib.sha256(json.dumps(r,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          assert r['hive_sha']==os.environ['EXPECTED_HIVE'] and r['source_sha']=='93e7fb7491780e9b4bb01995974ae643a4494414' and r['review_base_sha']=='a3396e4a0a54f677016df44bfe821cfdf9e154b0'
+          assert r['preview_builds_started']==r['candidate_workflows_started']==0 and r['no_other_deployment_hooks'] is True
+          assert r['relay_sha']==json.loads((p/'f5-isolation-run.json').read_text())['head_sha']
+          print('F5_EXACT_INDEPENDENT_ISOLATION=PASS')
+          PYISO
+          jq -e '.status=="EVIDENCE_GATED" and .limits.no_auto_merge and .limits.no_auto_deploy' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
+          python3 - <<'PY'
+          import yaml,subprocess
+          p='relay-source/.github/workflows/queen-s1-event-ingress.yml'
+          jobs=yaml.safe_load(open(p))['jobs']
+          steps=jobs['route']['steps']
+          for step in steps:
+              if 'run' in step:
+                  subprocess.run(['bash','-n'],input=step['run'],text=True,check=True)
+          byname={s.get('name'):s for s in steps}
+          s=byname['Execute durable action only after repository_dispatch']['run']
+          assert 'queen.convergence.review.publish' in s
+          assert 'publication_gate=="VERIFIED_ISOLATION"' in s
+          assert 'private_pr_created==false' in s and 'production_release==false' in s
+          assert 'review_publish_next' in byname['Dispatch dependent private draft through existing S1']['if']
+          for path in ['relay-source/.github/workflows/queen-owner-seven-day-mandate-v1.yml','relay-source/.github/workflows/queen-f3-branch-isolation-check.yml']:
+              y=yaml.safe_load(open(path))
+              for j in y['jobs'].values():
+                  for step in j.get('steps',[]):
+                      if 'run' not in step:continue
+                      run=step['run'];subprocess.run(['bash','-n'],input=run,text=True,check=True)
+                      if "<<'PY'\n" in run:compile(run.split("<<'PY'\n",1)[1].rsplit('\nPY',1)[0],path,'exec')
+          print('F3_EXISTING_S1_SYNTAX_BOUNDARY=PASS')
+          PY
+      - name: Networkless independent F1-F5 regression suite
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -C private-hive archive HEAD > "$RUNNER_TEMP/f3-source.tar"
+          chmod 644 "$RUNNER_TEMP/f3-source.tar"
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f3-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s12/tests/convergence-activation-readiness.test.mjs ops/queen/s14/tests/convergence-field-prompt.test.mjs ops/queen/s12/tests/convergence-goal.test.mjs ops/queen/memory/convergence-feedback.test.mjs ops/queen/school/tests/s12-evidence-review.test.mjs ops/queen/school/tests/s13-transfer-exam.test.mjs ops/queen/s12/tests/convergence-private-draft.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s10/tests/s10-final-consolidation-candidate.test.mjs ops/queen/s11/tests/s11-bounded-continuity.test.mjs' > "$RUNNER_TEMP/f3-test.log" 2>&1 || rc=$?
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f3-test.log"
+          test "$rc" = 0
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: 93e7fb7491780e9b4bb01995974ae643a4494414
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: field-source
+      - name: Requalify exact Field functional adapter and full build
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C field-source rev-parse HEAD)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
+          jq -e '.receipt.source_sha=="93e7fb7491780e9b4bb01995974ae643a4494414" and .receipt.source_blob=="2044ec543542cb82a50de657701376810ba509dc" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const root=process.env.RUNNER_TEMP;
+          const r=JSON.parse(fs.readFileSync(path.join(root,'queen-convergence-field-test-receipt.json'),'utf8')).receipt;
+          const replacement="p=>String(p?.id||'')===officialId||(String(p?.id||'')!==oldId&&String(p?.name||'').trim().toLocaleLowerCase('it-IT')!=='royaldep')";
+          fs.writeFileSync(path.join(root,'queen-convergence-build-claim.json'),JSON.stringify({ok:true,action:'fabric.execute',kind:'queen.convergence.review.build',source_sha:r.source_sha,source_blob:r.source_blob,project_writes:false,model_calls:0,receipt_id:'a'.repeat(64),candidate_sha256:r.candidate_sha256,replacement}),{mode:0o600,flag:'wx'});
+          JS
+          node private-hive/ops/queen/s14/convergence-field-integration-build.mjs field-source
+          echo F3_CURRENT_FIELD_REFERENCE_ONLY_REQUALIFICATION=PASS
+      - name: Verify production deployment and protected runtime
+        shell: bash
+        env:
+          CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          HIVE_RUNTIME_BEARER_TOKEN: ${{ secrets.HIVE_RUNTIME_BEARER_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,json,urllib.request,re
+          token=os.environ.get('CF_PRIMARY') or os.environ.get('CF_SECONDARY')
+          assert token
+          def get(path):
+              req=urllib.request.Request('https://api.cloudflare.com/client/v4'+path,headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+              with urllib.request.urlopen(req,timeout=15) as r:
+                  x=json.load(r)
+                  assert x.get('success') is True
+                  return x
+          accounts=get('/accounts?per_page=100')
+          assert not accounts.get('result_info',{}).get('total_pages',1)>1
+          found=[]
+          for a in accounts['result']:
+              aid=a.get('id','')
+              if not re.fullmatch('[0-9a-f]{32}',aid):continue
+              try:
+                  q=get('/accounts/'+aid+'/pages/projects/hive-alveare')
+                  if q.get('result',{}).get('name')=='hive-alveare':found.append((aid,q['result']))
+              except Exception:continue
+          assert len(found)==1
+          aid,project=found[0]
+          assert project.get('source',{}).get('config',{}).get('production_branch')=='main'
+          ds=get('/accounts/'+aid+'/pages/projects/hive-alveare/deployments?per_page=10&env=production')
+          matches=[d for d in ds['result'] if d.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')==os.environ['EXPECTED_HIVE']]
+          print('F5_EXACT_PRODUCTION_MATCHES='+str(len(matches)))
+          print('F5_EXACT_PRODUCTION_STAGES='+','.join(str(d.get('latest_stage',{}).get('status','unknown')) for d in matches))
+          canonical=project.get('canonical_deployment') or {}
+          assert canonical.get('environment')=='production' and canonical.get('latest_stage',{}).get('status')=='success' and canonical.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')==os.environ['EXPECTED_HIVE']
+          rollback=[d for d in ds['result'] if d.get('environment')=='production' and d.get('id')!=canonical.get('id') and d.get('latest_stage',{}).get('status')=='success']
+          assert rollback
+          print('F5_EXACT_PRODUCTION=PASS')
+          print('F5_PRIOR_HEALTHY_ROLLBACK_CANDIDATE=PASS')
+          print('F5_ROLLBACK_NOT_EXECUTED=TRUE')
+          PY
+          curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" 'https://hive-alveare.pages.dev/api/health' | jq -e '.ok==true' >/dev/null
+          curl --fail --silent --show-error --max-time 30 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .route=="owner-convergence-mandate-v2" and .status=="NOT_REGISTERED" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' >/dev/null
+          curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-s8-workers-ai' | jq -e '.ok==true and .binding_present==true and .model=="@cf/meta/llama-3.3-70b-instruct-fp8-fast" and .model_invoked==false and .paid_fallback==false and .general_routing==false' >/dev/null
+          echo F5_PROTECTED_RUNTIME=PASS
+      - name: Recheck free plan and current usage
+        shell: bash
+        env:
+          DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALT_DEPLOY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+          BILLING: ${{ secrets.CF_BILLING_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.error,datetime
+          deploy=os.getenv('DEPLOY') or os.getenv('ALT_DEPLOY')
+          billing=os.getenv('BILLING')
+          tokens=[('deploy',os.getenv('DEPLOY')),('fallback',os.getenv('ALT_DEPLOY')),('billing',billing)]
+          if not deploy or not billing:
+              print('S14_FREE_NEURONS=DENY_EXISTING_READ_TOKEN_MISSING');raise SystemExit(2)
+          def call(path,token,payload=None):
+              if not token:return 0,{}
+              headers={'Authorization':'Bearer '+token,'Accept':'application/json'}
+              data=None
+              if payload is not None:
+                  headers['Content-Type']='application/json'
+                  data=json.dumps(payload).encode()
+              req=urllib.request.Request('https://api.cloudflare.com/client/v4'+path,
+                  data=data,method='POST' if data else 'GET',headers=headers)
+              try:
+                  with urllib.request.urlopen(req,timeout=18) as res:return res.status,json.load(res)
+              except urllib.error.HTTPError as e:
+                  try:return e.code,json.loads(e.read().decode('utf-8'))
+                  except:return e.code,{}
+              except Exception:return 0,{}
+          code,accounts=call('/accounts?per_page=100',deploy)
+          if code!=200 or accounts.get('success') is not True:
+              print('S14_FREE_NEURONS=DENY_HIVE_ACCOUNT_NOT_VERIFIED');raise SystemExit(3)
+          ids=[]
+          for a in accounts.get('result',[]):
+              account=str(a.get('id',''))
+              if len(account)!=32:continue
+              c,p=call('/accounts/'+account+'/pages/projects/hive-alveare',deploy)
+              if c==200 and p.get('success') is True and p.get('result',{}).get('name')=='hive-alveare':
+                  ids.append(account)
+          if len(ids)!=1:
+              print('S14_FREE_NEURONS=DENY_MULTIPLE_ACCOUNTS');raise SystemExit(4)
+          aid=ids[0]
+          code,subs=call('/accounts/'+aid+'/subscriptions',billing)
+          if code!=200 or subs.get('success') is not True or not isinstance(subs.get('result'),list):
+              print('S14_FREE_NEURONS=DENY_BILLING_READ_UNKNOWN');raise SystemExit(5)
+          billed=[]
+          for item in subs['result']:
+              plan=item.get('rate_plan') or {}
+              n=' '.join(str(plan.get(k) or '') for k in ('id','name','public_name','scope')).lower()
+              if ('worker' in n or 'ai gateway' in n) and str(item.get('state','')).lower() not in ('expired','cancelled','failed'):
+                  billed.append(n)
+          paid=any(any(t in n for t in ('paid','standard','enterprise','bundled')) for n in billed)
+          ambiguous=any(not any(t in n for t in ('free','paid','standard','enterprise','bundled')) for n in billed)
+          if paid or ambiguous:
+              print('S14_FREE_NEURONS=DENY_WORKERS_PLAN_UNVERIFIED');raise SystemExit(6)
+          utc=datetime.datetime.now(datetime.timezone.utc)
+          start=utc.replace(hour=0,minute=0,second=0,microsecond=0).isoformat(timespec='seconds').replace('+00:00','Z')
+          end=utc.isoformat(timespec='seconds').replace('+00:00','Z')
+          query='query($tag:String!,$start:Time!,$end:Time!){viewer{accounts(filter:{accountTag:$tag}){aiInferenceAdaptiveGroups(limit:100,filter:{datetime_geq:$start,datetime_leq:$end}){sum{totalNeurons}}}}}'
+          request={'query':query,'variables':{'tag':aid,'start':start,'end':end}}
+          metrics=None
+          for label,t in tokens:
+              if not t:continue
+              status,result=call('/graphql',t,request)
+              if status!=200 or result.get('errors'):
+                  print('S14_'+label.upper()+'_ANALYTICS_READ='+('UNAUTHORIZED' if status in (401,403) else 'SCHEMA_OR_ACCESS_UNKNOWN'))
+                  continue
+              accs=((result.get('data') or {}).get('viewer') or {}).get('accounts') or []
+              if len(accs)!=1:continue
+              groups=accs[0].get('aiInferenceAdaptiveGroups')
+              if not isinstance(groups,list):continue
+              vals=[((g.get('sum') or {}).get('totalNeurons')) for g in groups]
+              if any(not isinstance(x,(int,float)) or x<0 for x in vals):continue
+              metrics=sum(vals)
+              print('S14_ANALYTICS_TOKEN_REUSED='+label)
+              break
+          if metrics is None:
+              print('S14_FREE_NEURONS=DENY_DAILY_USAGE_UNVERIFIED');raise SystemExit(7)
+          print('S14_FREE_PLAN=VERIFIED')
+          print('S14_AI_NEURONS_USED_SINCE_UTC_MIDNIGHT='+str(round(metrics,2)))
+          print('S14_NO_MODEL_INFERENCE=TRUE')
+          print('S14_NO_WRITES=TRUE')
+          if metrics>5000:
+              print('S14_FREE_NEURONS=DENY_NOT_ENOUGH_CERTIFIED_HEADROOM')
+              raise SystemExit(8)
+          print('S14_FREE_NEURONS=PASS_READONLY_PROVISIONAL_CAP')
+          print('S14_COST_ATTESTATION_NOT_NEON_OWNER_PERMISSION=TRUE')
+          from pathlib import Path
+          Path(os.environ['RUNNER_TEMP'],'s14-independent-free-quota.json').write_text(json.dumps({'used_neurons':float(metrics),'free_plan_verified':True,'workers_paid_absent':True,'account_verified':True,'analytics_verified':True,'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}))
+          PY
+      - name: Qualify exact structured model on synthetic source
+        shell: bash
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(git -C private-hive rev-parse HEAD)" = "$EXPECTED_HIVE"
+          http="$(curl -sS --max-time 20 -o "$RUNNER_TEMP/f5-queen-get.json" -w '%{http_code}' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen')"
+          test "$http" = 405
+          jq -e '.ok==false and .error=="method not allowed"' "$RUNNER_TEMP/f5-queen-get.json" >/dev/null
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {SLOTS} from './private-hive/ops/queen/s14/s14-slot-contract.mjs';
+          import {fieldProposalRequest} from './private-hive/ops/queen/s14/convergence-field-prompt.mjs';
+          const root=process.env.RUNNER_TEMP;
+          const quota=JSON.parse(fs.readFileSync(path.join(root,'s14-independent-free-quota.json'),'utf8'));
+          const age=Date.now()-Date.parse(quota.observed_at);
+          if(!(age>=0&&age<=120000&&quota.free_plan_verified===true&&quota.workers_paid_absent===true&&quota.used_neurons<=5000))throw Error('F5_QUOTA_DENY');
+          const original="const normalizeMicroareaSnapshot=source=>{const officialId=String(source.officialId||'');const oldId=String(source.oldId||'');return source.rows.filter("+SLOTS['hive-field'].original+");};\nfunction unwrapRpc(data){return data;}\nexport {normalizeMicroareaSnapshot};\n";
+          const message=fieldProposalRequest(original).messages[1].content+" This is synthetic, not product source.";
+          fs.writeFileSync(path.join(root,'f5-source.txt'),original,{mode:0o600});
+          fs.writeFileSync(path.join(root,'f5-request.json'),JSON.stringify({message,context:{scope:'sandbox informational source proposal only',project:'hive-field',no_actions:true}}),{mode:0o600});
+          JS
+          http="$(curl -sS --max-time 45 -o "$RUNNER_TEMP/f5-response.json" -w '%{http_code}' -X POST -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" --data-binary @"$RUNNER_TEMP/f5-request.json" 'https://hive-alveare.pages.dev/api/queen')"
+          echo "F5_CANONICAL_MODEL_HTTP=$http"
+          test "$http" = 200
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {createHash} from 'node:crypto';
+          import {parseProposal,buildCandidate} from './private-hive/ops/queen/s14/s14-slot-contract.mjs';
+          const root=process.env.RUNNER_TEMP;
+          const response=JSON.parse(fs.readFileSync(path.join(root,'f5-response.json'),'utf8'));
+          if(response.ok!==true||response.mode!=='workers-ai'||typeof response.reply!=='string')throw Error('F5_MODEL_RESPONSE_DENY');
+          const hash=createHash('sha256').update(response.reply).digest('hex');
+          console.log('F5_CANONICAL_MODEL_CALLS=1');
+          console.log('F5_CANONICAL_MODEL_RESPONSE_SHA256='+hash);
+          fs.writeFileSync(path.join(root,'f5-model-receipt.json'),JSON.stringify({response_sha256:hash,model_observed_at:new Date().toISOString()}),{mode:0o600});
+          const replacement=parseProposal(response.reply);
+          const candidate=buildCandidate('hive-field',fs.readFileSync(path.join(root,'f5-source.txt'),'utf8'),replacement);
+          if(!candidate)throw Error('F5_CANONICAL_S14_SLOT_DENY');
+          const dir=path.join(root,'f5-canonical');
+          fs.mkdirSync(dir,{mode:0o755});
+          fs.writeFileSync(path.join(dir,'candidate.mjs'),candidate,{mode:0o644});
+          fs.writeFileSync(path.join(dir,'test.mjs'),`import assert from 'node:assert/strict';import test from 'node:test';import {normalizeMicroareaSnapshot as filter} from './candidate.mjs';
+          const ids=(rows,officialId,oldId)=>filter({rows,officialId,oldId}).map(x=>x.id);
+          test('retain exact official despite case and spaces',()=>assert.deepEqual(ids([{id:'A',name:' Royaldep '},{id:'B',name:'Other'},{id:'C',name:'ROYALDEP'},{id:'D',name:'Unrelated'}],'A','B'),['A','D']));
+          test('remove old and trimmed alias; preserve normal official',()=>assert.deepEqual(ids([{id:'X',name:'Normal'},{id:'Y',name:'Royaldep'},{id:'Z',name:' royaldep '},{id:'W',name:'Other'}],'X','Y'),['X','W']));
+          test('nullish names and numeric IDs',()=>assert.deepEqual(ids([{id:7,name:'royaldep'},{id:8},{id:9,name:null}],'7','8'),[7,9]));
+          `,{mode:0o644});
+          // umask 077 protects all raw responses; only the synthetic test inputs
+          // receive read access for the isolated unprivileged container.
+          fs.chmodSync(dir,0o755);
+          for(const name of ['candidate.mjs','test.mjs'])fs.chmodSync(path.join(dir,name),0o644);
+          // Synthetic fixture control, not the model result. Same independent tests.
+          const fixture=buildCandidate('hive-field',fs.readFileSync(path.join(root,'f5-source.txt'),'utf8'),"p=>String(p?.id||'')===officialId||(String(p?.id||'')!==oldId&&String(p?.name||'').trim().toLocaleLowerCase('it-IT')!=='royaldep')");
+          if(!fixture)throw Error('F5_REFERENCE_FIXTURE_DENY');
+          const control=path.join(root,'f5-reference');
+          fs.mkdirSync(control,{mode:0o755});
+          fs.chmodSync(control,0o755);
+          fs.writeFileSync(path.join(control,'candidate.mjs'),fixture);
+          fs.copyFileSync(path.join(dir,'test.mjs'),path.join(control,'test.mjs'));
+          for(const n of ['candidate.mjs','test.mjs'])fs.chmodSync(path.join(control,n),0o644);
+          console.log('F5_CANONICAL_S14_SLOT=PASS');
+          JS
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --user 65534:65534 --mount "type=bind,source=$RUNNER_TEMP/f5-reference,target=/test,readonly" --workdir /test node:22-alpine node --test test.mjs > "$RUNNER_TEMP/f5-reference.log" 2>&1
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f5-reference.log"
+          echo F5_SYNTHETIC_REFERENCE_CONTROL=PASS
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --user 65534:65534 --mount "type=bind,source=$RUNNER_TEMP/f5-canonical,target=/test,readonly" --workdir /test node:22-alpine node --test test.mjs > "$RUNNER_TEMP/f5-canonical.log" 2>&1 || rc=$?
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f5-canonical.log"
+          grep -E '^(not ok [0-9]+ - |ok [0-9]+ - |  (name|code): )' "$RUNNER_TEMP/f5-canonical.log" | cut -c1-160 || true
+          test "$rc" = 0
+          echo F5_CANONICAL_SYNTHETIC_PROVIDER_QUALIFICATION=PASS
+          echo F5_NO_PRODUCT_WRITES_NO_OWNER_MANDATE_NO_TRAINING=TRUE
+      - name: Emit read-only exact readiness receipt
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = "$EXPECTED_HIVE"
+          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = "$EXPECTED_HIVE"
+          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          python3 - <<'PY'
+          import os,json,pathlib,datetime,hashlib,re,math
+          p=pathlib.Path(os.environ['RUNNER_TEMP'])
+          def counts(name):
+              s=(p/name).read_text()
+              return {k:int(v) for k,v in re.findall(r'^# (tests|pass|fail|skipped) (\d+)$',s,re.M)}
+          tests=counts('f3-test.log');synthetic=counts('f5-canonical.log');fixture=counts('f5-reference.log')
+          assert tests['tests']>=119 and tests['pass']==tests['tests'] and tests['fail']==tests['skipped']==0
+          assert synthetic==fixture=={'tests':3,'pass':3,'fail':0,'skipped':0}
+          source=json.loads((p/'queen-convergence-field-test-receipt.json').read_text())['receipt']
+          q=json.loads((p/'s14-independent-free-quota.json').read_text())
+          m=json.loads((p/'f5-model-receipt.json').read_text())
+          now=datetime.datetime.now(datetime.timezone.utc).isoformat()
+          assert source['source_sha']=='93e7fb7491780e9b4bb01995974ae643a4494414' and source['source_blob']=='2044ec543542cb82a50de657701376810ba509dc'
+          assert q['free_plan_verified'] and q['workers_paid_absent'] and q['account_verified'] and q['analytics_verified'] and 0<=q['used_neurons']<=5000
+          assert 0<=(datetime.datetime.fromisoformat(m['model_observed_at'])-datetime.datetime.fromisoformat(q['observed_at'])).total_seconds()<=120
+          r={'schema':'queen.convergence.activation-readiness.v1','status':'INDEPENDENT_READINESS_VERIFIED','hive_sha':os.environ['EXPECTED_HIVE'],'policy_blob':os.environ['EXPECTED_POLICY_BLOB'],'field_sha':source['source_sha'],'field_blob':source['source_blob'],'review_base_sha':'a3396e4a0a54f677016df44bfe821cfdf9e154b0','model':'@cf/meta/llama-3.3-70b-instruct-fp8-fast','isolation_receipt_sha256':os.environ['ISOLATION_DIGEST'],'observed_at':now,'quota_observed_at':q['observed_at'],'model_observed_at':m['model_observed_at'],'regression_tests':tests['tests'],'regression_failures':tests['fail'],'functional_tests':source['holdout_tests'],'synthetic_model_tests':synthetic['pass'],'model_calls':1,'model_response_sha256':m['response_sha256'],'free_plan_verified':True,'workers_paid_absent':True,'used_neurons':math.ceil(q['used_neurons']),'whole_project_build':True,'production_deployment_verified':True,'rollback_available':True,'runtime_auth_verified':True,'legacy_writer_retired':True,'no_project_writes':True,'paid_fallback':False,'owner_activated':False,'independent_run_id':int(os.environ['GITHUB_RUN_ID']),'relay_sha':os.environ['GITHUB_SHA']}
+          r['receipt_sha256']=hashlib.sha256(json.dumps(r,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
+          print('F5_VERIFIED_READINESS_RECEIPT='+json.dumps(r,sort_keys=True,separators=(',',':')))
+          PY
+      - name: Clean transient private inputs
+        if: always()
+        run: rm -rf private-hive relay-source field-source "$RUNNER_TEMP/f3-source.tar" "$RUNNER_TEMP/f3-test.log" "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" "$RUNNER_TEMP/queen-convergence-build-claim.json" "$RUNNER_TEMP/s14-independent-free-quota.json" "$RUNNER_TEMP/f5-reference" "$RUNNER_TEMP/f5-reference.log" "$RUNNER_TEMP/f5-canonical" "$RUNNER_TEMP/f5-canonical.log" "$RUNNER_TEMP/f5-source.txt" "$RUNNER_TEMP/f5-request.json" "$RUNNER_TEMP/f5-response.json" "$RUNNER_TEMP/f5-queen-get.json" "$RUNNER_TEMP/f5-model-receipt.json" "$RUNNER_TEMP/f5-isolation-run.json" "$RUNNER_TEMP/f5-isolation-jobs.json" "$RUNNER_TEMP/f5-isolation.log"

@@ -264,7 +264,7 @@ jobs:
                 test "$CODE" = 200
                 jq -e --arg a "$ACTION" '.ok==true and .action==$a and .kind=="queen.convergence.review.build" and .project_writes==false and .model_calls==0 and (.receipt_id!=null)' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
                 if [ "$ACTION" = fabric.execute ]; then
-                  jq -e '.source_sha=="492b516879208e2c53f156c1de9be28b10ee27ff"' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
+                  jq -e '.source_sha=="93e7fb7491780e9b4bb01995974ae643a4494414"' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
                   echo "review_build_claimed=true" >> "$GITHUB_OUTPUT"
                 else
                   jq -e '.school_training==false and ((.terminal_status=="VERIFIED" and .execution_verified==true) or ((.terminal_status=="FAILED" or .terminal_status=="UNCERTAIN") and .execution_verified==false))' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
@@ -320,7 +320,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 492b516879208e2c53f156c1de9be28b10ee27ff
+          ref: 93e7fb7491780e9b4bb01995974ae643a4494414
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
