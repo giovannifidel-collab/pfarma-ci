@@ -8,6 +8,7 @@ on:
       - convergence/queen-s1-single-ingress-v1
       - convergence/queen-s1-final-pin-v1
       - convergence/s1-existing-family-executor-20261128
+      - convergence/s1-review-integration-20261128
     paths:
       - '.github/workflows/queen-s1-event-ingress.yml'
   repository_dispatch:
@@ -231,6 +232,13 @@ jobs:
               CODE="$(curl "${args[@]}" "$BASE/api/queen-state" -d "$BODY")"
               test "$CODE" = '200' || { echo "S1_DURABLE_ACTION_HTTP=$CODE"; cat /tmp/queen-durable-body || true; exit 30; }
               jq -e '.ok == true' /tmp/queen-durable-body >/dev/null
+              if [ "$ACTION" = queen.cognitive_cycle ] && jq -e '.kind=="queen.convergence.review.verified"' <<<"$DATA" >/dev/null; then
+                jq -e '.state.convergence_review.review_verified==true' /tmp/queen-durable-body >/dev/null
+                if jq -e '.state.convergence_review.next_mission_dispatch_allowed==true and .state.convergence_review.next_mission_kind=="queen.convergence.review.build"' /tmp/queen-durable-body >/dev/null; then
+                  echo "review_build_next=true" >> "$GITHUB_OUTPUT"
+                fi
+                rm -f /tmp/queen-durable-body
+              fi
               echo "S1_DURABLE_ACTION=$ACTION"
               ;;
             queen.evaluate_goals|queen.replan)
@@ -240,7 +248,26 @@ jobs:
               echo "S1_INTERNAL_TRANSITION=$ACTION"
               ;;
             fabric.execute|verification.execute)
-              # Existing exact FC-S1 adapter only. Every other execution remains DENY.
+              if jq -e '.kind=="queen.convergence.review.build"' <<<"$DATA" >/dev/null; then
+                jq -e --arg c "$CORRELATION" '((keys|sort)==["event_id","kind","owner_run_id","reservation_key"]) and (.reservation_key|test("^[a-f0-9]{64}$")) and ("v2-review-"+.reservation_key==$c) and (.event_id|type=="number") and (.owner_run_id|type=="number")' <<<"$DATA" >/dev/null
+                test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
+                umask 077
+                BODY="$(jq -cn --arg a "$ACTION" --arg c "$CORRELATION" --argjson d "$DATA" --argjson run "$GITHUB_RUN_ID" '{action:$a,correlation_id:$c,data:$d,relay_run_id:$run}')"
+                CODE="$(curl -sS --max-time 45 -o "$RUNNER_TEMP/queen-convergence-build-claim.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
+                test "$CODE" = 200
+                jq -e --arg a "$ACTION" '.ok==true and .action==$a and .kind=="queen.convergence.review.build" and .project_writes==false and .model_calls==0 and (.receipt_id!=null)' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
+                if [ "$ACTION" = fabric.execute ]; then
+                  jq -e '.source_sha=="4fb73f9d6029e2657761e0d827e20fdbabd91edc"' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
+                  echo "review_build_claimed=true" >> "$GITHUB_OUTPUT"
+                else
+                  jq -e '.execution_verified==true and .school_training==false' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
+                  rm -f "$RUNNER_TEMP/queen-convergence-build-claim.json"
+                  echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
+                fi
+                echo "complete=true" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+              # Existing exact FC-S1 adapter. Every other execution remains DENY.
               jq -e --arg c "$CORRELATION" '(.kind=="queen.s1.family-cloud.fcs1") and (.task_id|type=="string") and ("fc-s1-"+.task_id==$c) and ((keys|sort)==["kind","task_id"])' <<<"$DATA" >/dev/null
               test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
               BODY="$(jq -cn --arg action "$ACTION" --arg correlation_id "$CORRELATION" --argjson data "$DATA" '{action:$action,correlation_id:$correlation_id,data:$data}')"
@@ -261,8 +288,38 @@ jobs:
           esac
           echo "complete=true" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout exact Field review source
+        if: steps.durable.outputs.review_build_claimed == 'true'
+        uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: 4fb73f9d6029e2657761e0d827e20fdbabd91edc
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: field-source
+
+      - name: Run isolated verified review integration build
+        if: steps.durable.outputs.review_build_claimed == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node queen-private/ops/queen/s14/convergence-field-integration-build.mjs field-source
+
+      - name: Dispatch dependent review integration through existing S1
+        if: steps.durable.outputs.review_build_next == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_JSON: ${{ steps.event.outputs.json }}
+        run: |
+          set -euo pipefail
+          BODY="$(jq -ce '{event_type:"queen-task",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:(.payload|.kind="queen.convergence.review.build")}}|select(.client_payload.hop<.client_payload.max_hops)' <<<"$EVENT_JSON")"
+          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
+          test "$HTTP" = 204
+          echo S1_DEPENDENT_REVIEW_BUILD_ENQUEUED=PASS
+
       - name: Dispatch next event only after completed action
-        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && steps.durable.outputs.complete == 'true' && steps.durable.outputs.scoped_terminal != 'true'
+        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && steps.durable.outputs.complete == 'true' && steps.durable.outputs.scoped_terminal != 'true' && steps.durable.outputs.review_build_next != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,6 +358,10 @@ jobs:
           echo "S1_NEXT_EVENT=$EVENT_TYPE"
           echo "S1_NEXT_HOP=$NEXT_HOP"
           echo "S1_NEXT_DISPATCH=PASS"
+
+      - name: Clean isolated review material
+        if: always()
+        run: rm -rf field-source "$RUNNER_TEMP/queen-convergence-build-claim.json"
 
       - name: S1 ingress proof
         shell: bash
