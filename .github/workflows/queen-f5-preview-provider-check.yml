@@ -40,7 +40,7 @@ jobs:
           assert len(found)==1
           aid,project=found[0]
           assert project.get('source',{}).get('config',{}).get('production_branch')=='main'
-          ds=get('/accounts/'+aid+'/pages/projects/hive-alveare/deployments?per_page=50')
+          ds=get('/accounts/'+aid+'/pages/projects/hive-alveare/deployments?per_page=10')
           matches=[d for d in ds['result'] if d.get('deployment_trigger',{}).get('metadata',{}).get('commit_hash')=='0cd842ea18f376fa9a05c3b8a07b6858b052b5b7']
           print('F5_EXACT_PREVIEW_MATCHES='+str(len(matches)))
           print('F5_EXACT_PREVIEW_STAGES='+','.join(str(d.get('latest_stage',{}).get('status','unknown')) for d in matches))
