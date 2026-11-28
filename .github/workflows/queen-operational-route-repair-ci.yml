@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: c7c8dc1373092d2abbcdcabeb5bb70e2bafeface
+          ref: c4da1b557c2bcdc3c514316265b6b4e497cebef7
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -23,21 +23,21 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = c7c8dc1373092d2abbcdcabeb5bb70e2bafeface
-          git -C private-hive diff --name-only 21b9bdb4ca410fa97fbe9798300dd4c68b668c88 HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/_lib/convergence-field-runtime.js cloudflare/functions/api/queen-state.js ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s14/convergence-field-integration-build.mjs) -
+          test "$(git -C private-hive rev-parse HEAD)" = c4da1b557c2bcdc3c514316265b6b4e497cebef7
+          git -C private-hive diff --name-only a7efe8696af71acda2ebfb8f08000db2db943d39 HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/_lib/convergence-field-runtime.js ops/queen/s12/tests/convergence-owner-mandate.test.mjs) -
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/autopilot/s8/tests/*.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/family-cloud-execution.test.mjs ops/queen/s14/family-cloud-preflight.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s14/queen-informational-model-repair.test.mjs ops/queen/s14/s14-functional-proof.test.mjs
           echo QUEEN_OPERATIONAL_ROUTE_SOURCE_CI=PASS
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/pfarma-ci
-          ref: faaf7419cd1b321aad532f3734f159253894853d
+          ref: 9da4daa11c3f56250a25784c0b7a0bdef26898e0
           persist-credentials: false
           path: relay-candidate
       - name: Validate exact signer continuation syntax, no secrets
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C relay-candidate rev-parse HEAD:.github/workflows/queen-s1-event-ingress.yml)" = ee1b3f6d6c17e5bad6855e2f068ded6ffd7c6c9d
+          test "$(git -C relay-candidate rev-parse HEAD:.github/workflows/queen-s1-event-ingress.yml)" = 368658e9ff7256248749246f5cd68010ee316f88
           python3 - <<'PY'
           import yaml,subprocess
           y=yaml.safe_load(open('relay-candidate/.github/workflows/queen-s1-event-ingress.yml'))
@@ -52,6 +52,10 @@ jobs:
           continuation=next(s for s in job['steps'] if s.get('name')=='Dispatch dependent review integration through existing S1')
           assert continuation['if']=="steps.durable.outputs.review_build_next == 'true'"
           assert 'queen-task' in continuation['run'] and 'queen.convergence.review.build' in continuation['run']
+          steps={s.get('name'):s for s in job['steps']}
+          assert "failure()" in steps['Reconcile failed claimed build through existing S1']['if']
+          assert 'fabric-result' in steps['Reconcile failed claimed build through existing S1']['run']
+          assert 'queen-cycle' in steps['Return independent terminal outcome to Cognitive Core']['run']
           print('CONVERGENCE_S1_CONTINUATION_SYNTAX=PASS')
           PY
       - uses: actions/checkout@v4
