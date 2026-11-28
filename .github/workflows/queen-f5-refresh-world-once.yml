@@ -1,0 +1,22 @@
+name: Queen F5 refresh canonical World observation once
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f5-refresh-world-once.yml']
+permissions:
+  contents: read
+  actions: write
+jobs:
+  request:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Request existing World observer, no Owner decision
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = 6665b26f16cfc196be98d2c7cbee6bc5bc8f13cc
+          gh workflow run hive-world-sync.yml --repo "$GITHUB_REPOSITORY" --ref main -f retry_hop=0
+          echo F5_EXISTING_WORLD_REFRESH_REQUESTED=PASS
