@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: d952fb06209a869836b084d38f96a90898d2902f
+          ref: e0d2527548e2c8681bbd4a99b52308e81eaa64ce
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -23,25 +23,25 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = d952fb06209a869836b084d38f96a90898d2902f
-          git -C private-hive diff --name-only 55440eeb05d6c13a48c8db079b2f5baa7f79a819 HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/_lib/convergence-field-runtime.js cloudflare/functions/_lib/queen-runtime.js cloudflare/functions/api/queen-state.js ops/queen/s12/tests/convergence-owner-mandate.test.mjs) -
+          test "$(git -C private-hive rev-parse HEAD)" = e0d2527548e2c8681bbd4a99b52308e81eaa64ce
+          git -C private-hive diff --name-only 21b9bdb4ca410fa97fbe9798300dd4c68b668c88 HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/_lib/convergence-field-runtime.js cloudflare/functions/api/queen-state.js ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s14/convergence-field-integration-build.mjs) -
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/autopilot/s8/tests/*.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/family-cloud-execution.test.mjs ops/queen/s14/family-cloud-preflight.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s14/queen-informational-model-repair.test.mjs ops/queen/s14/s14-functional-proof.test.mjs
           echo QUEEN_OPERATIONAL_ROUTE_SOURCE_CI=PASS
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/pfarma-ci
-          ref: 78dd75becc19d9a69c72290964bd67c1919fdcdd
+          ref: faaf7419cd1b321aad532f3734f159253894853d
           persist-credentials: false
           path: relay-candidate
       - name: Validate exact signer continuation syntax, no secrets
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C relay-candidate rev-parse HEAD:.github/workflows/queen-owner-seven-day-mandate-v1.yml)" = a49c2f879c98a59aed348b34b67fda611e075e71
+          test "$(git -C relay-candidate rev-parse HEAD:.github/workflows/queen-s1-event-ingress.yml)" = ee1b3f6d6c17e5bad6855e2f068ded6ffd7c6c9d
           python3 - <<'PY'
           import yaml,subprocess
-          y=yaml.safe_load(open('relay-candidate/.github/workflows/queen-owner-seven-day-mandate-v1.yml'))
-          job=y['jobs']['sign-owner']
+          y=yaml.safe_load(open('relay-candidate/.github/workflows/queen-s1-event-ingress.yml'))
+          job=y['jobs']['route']
           for step in job['steps']:
               script=step.get('run','')
               if not script: continue
@@ -49,15 +49,38 @@ jobs:
               if "<<'JS'\n" in script:
                   js=script.split("<<'JS'\n",1)[1].rsplit('\nJS',1)[0]
                   subprocess.run(['node','--input-type=module','--check'],input=js,text=True,check=True)
-          continuation=next(s for s in job['steps'] if s.get('name')=='Return verified review to existing S1 Cognitive Core')
-          assert continuation['if']=='inputs.approve_convergence_mandate == true'
-          assert 'queen-cycle' in continuation['run'] and 'CONVERGENCE_S1_RECEIPT_DENIED' in continuation['run']
-          print('CONVERGENCE_SIGNER_CONTINUATION_SYNTAX=PASS')
+          continuation=next(s for s in job['steps'] if s.get('name')=='Dispatch dependent review integration through existing S1')
+          assert continuation['if']=="steps.durable.outputs.review_build_next == 'true'"
+          assert 'queen-task' in continuation['run'] and 'queen.convergence.review.build' in continuation['run']
+          print('CONVERGENCE_S1_CONTINUATION_SYNTAX=PASS')
           PY
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: 4fb73f9d6029e2657761e0d827e20fdbabd91edc
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: field-source
+      - name: Whole-project build with explicitly authored reference fixture only
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import {buildCandidate} from './private-hive/ops/queen/s14/s14-slot-contract.mjs';
+          import {digest} from './private-hive/ops/queen/s14/s14-functional-proof.mjs';
+          const replacement="p=>String(p?.id||'')===officialId||(String(p?.id||'')!==oldId&&String(p?.name||'').trim().toLocaleLowerCase('it-IT')!=='royaldep')";
+          const candidate=buildCandidate('hive-field',fs.readFileSync('field-source/src/data-v2-adapter.js','utf8'),replacement);
+          if(!candidate)throw Error('fixture_denied');
+          fs.writeFileSync(process.env.RUNNER_TEMP+'/queen-convergence-build-claim.json',JSON.stringify({ok:true,action:'fabric.execute',kind:'queen.convergence.review.build',receipt_id:'a'.repeat(64),source_sha:'4fb73f9d6029e2657761e0d827e20fdbabd91edc',source_blob:'28f2b5fb65a398314ac934bb53dd046c7094cc6f',candidate_sha256:digest(candidate),replacement,project_writes:false,model_calls:0}),{mode:0o600,flag:'wx'});
+          JS
+          node private-hive/ops/queen/s14/convergence-field-integration-build.mjs field-source
+          echo CONVERGENCE_FULL_BUILD_REFERENCE_FIXTURE_ONLY=PASS
       - name: Enumerate remaining retired-model references for later review only
         shell: bash
         run: |
           git -C private-hive grep -l -F '@cf/meta/llama-3.1-8b-instruct-fp8' -- cloudflare/functions ops/queen || true
       - name: Clean private source
         if: always()
-        run: rm -rf private-hive relay-candidate
+        run: rm -rf private-hive relay-candidate field-source "$RUNNER_TEMP/queen-convergence-build-claim.json"
