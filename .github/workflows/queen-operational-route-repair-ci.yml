@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 2bd5b75bc58dd1fd40c759f352b141e2ef875e8e
+          ref: c7c8dc1373092d2abbcdcabeb5bb70e2bafeface
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -23,7 +23,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 2bd5b75bc58dd1fd40c759f352b141e2ef875e8e
+          test "$(git -C private-hive rev-parse HEAD)" = c7c8dc1373092d2abbcdcabeb5bb70e2bafeface
           git -C private-hive diff --name-only 21b9bdb4ca410fa97fbe9798300dd4c68b668c88 HEAD | sort | diff -u <(printf '%s\n' cloudflare/functions/_lib/convergence-field-runtime.js cloudflare/functions/api/queen-state.js ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s14/convergence-field-integration-build.mjs) -
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/autopilot/s8/tests/*.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/family-cloud-execution.test.mjs ops/queen/s14/family-cloud-preflight.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s14/queen-informational-model-repair.test.mjs ops/queen/s14/s14-functional-proof.test.mjs
           echo QUEEN_OPERATIONAL_ROUTE_SOURCE_CI=PASS
