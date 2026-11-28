@@ -103,6 +103,10 @@ jobs:
             status="$(curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2')"
             jq -e '.ok==true and .route=="owner-convergence-mandate-v2" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' <<<"$status" >/dev/null
             if [ "$CONVERGENCE_APPROVE" = true ]; then
+              # The same single Owner action must refuse incomplete activation.
+              # Source-only evidence cannot stand in for actual executor readiness.
+              manifest="$(gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json?ref=$hive_sha" --jq .content | tr -d '\n' | base64 -d)"
+              jq -e '.schema=="queen.final-autonomy-activation.v1" and .entrypoint.owner_action_count==1 and .entrypoint.input=="approve_convergence_mandate" and .entrypoint.activation_requires_exact_trusted_live_readiness==true and .status=="LIVE_READINESS_VERIFIED" and .limits.no_new_scheduler==true and .limits.no_auto_merge==true and .limits.no_auto_deploy==true' <<<"$manifest" >/dev/null || { echo FINAL_AUTONOMY_READINESS_NOT_VERIFIED; exit 5; }
               jq -e '.activation_ready==true' <<<"$status" >/dev/null || { echo CONVERGENCE_EXECUTORS_NOT_CERTIFIED; exit 5; }
             fi
           else
