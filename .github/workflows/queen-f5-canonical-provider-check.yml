@@ -179,14 +179,7 @@ jobs:
           JS
           rc=0
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 64 --memory 256m --user 65534:65534 --mount "type=bind,source=$RUNNER_TEMP/f5-canonical,target=/test,readonly" --workdir /test node:22-alpine node --test test.mjs > "$RUNNER_TEMP/f5-canonical.log" 2>&1 || rc=$?
-          grep -E '^# (tests|pass|fail|skipped) [0-9]+
-          test "$rc" = 0
-          echo F5_CANONICAL_SYNTHETIC_PROVIDER_QUALIFICATION=PASS
-          echo F5_NO_PRODUCT_WRITES_NO_OWNER_MANDATE_NO_TRAINING=TRUE
-      - name: Cleanup
-        if: always()
-        run: rm -rf private-hive "$RUNNER_TEMP/f5-canonical" "$RUNNER_TEMP/f5-canonical.log" "$RUNNER_TEMP/f5-source.txt" "$RUNNER_TEMP/f5-request.json" "$RUNNER_TEMP/f5-response.json" "$RUNNER_TEMP/f5-queen-get.json" "$RUNNER_TEMP/s14-independent-free-quota.json"
- "$RUNNER_TEMP/f5-canonical.log" || { echo F5_SYNTHETIC_TEST_OUTPUT_UNAVAILABLE; exit 8; }
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f5-canonical.log" || { echo F5_SYNTHETIC_TEST_OUTPUT_UNAVAILABLE; exit 8; }
           test "$rc" = 0
           echo F5_CANONICAL_SYNTHETIC_PROVIDER_QUALIFICATION=PASS
           echo F5_NO_PRODUCT_WRITES_NO_OWNER_MANDATE_NO_TRAINING=TRUE
