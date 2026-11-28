@@ -1,0 +1,74 @@
+name: Queen F3 current Field source requalification
+on:
+  push:
+    branches: [verify/queen-f3-field-requalification-20261128]
+    paths: ['.github/workflows/queen-f3-field-requalify.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 0559146a0398c520c63bf07a8d9fa8757a5f4bfe
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: 7db9608caa027ffa85516e22481732a5e616db46
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: field-source
+      - name: Requalify exact current Field source with existing independent sandbox
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = 0559146a0398c520c63bf07a8d9fa8757a5f4bfe
+          test "$(git -C field-source rev-parse HEAD)" = 7db9608caa027ffa85516e22481732a5e616db46
+          test "$(git -C field-source rev-parse HEAD:src/data-v2-adapter.js)" = 121ed1c1fb821d20b2dc3a972daf7a3d14d9ed7b
+          # Temporary test-only source lock; no product or HIVE repo changes.
+          python3 - <<'PY'
+          import json,pathlib
+          root=pathlib.Path('private-hive/ops/queen/s14')
+          p=root/'S14_FINAL_CONTRACT.v1.json'
+          c=json.loads(p.read_text())
+          t=next(x for x in c['targets'] if x['id']=='hive-field')
+          assert t['blob']=='28f2b5fb65a398314ac934bb53dd046c7094cc6f'
+          t['blob']='121ed1c1fb821d20b2dc3a972daf7a3d14d9ed7b'
+          p.write_text(json.dumps(c))
+          for name in ['s14-sandbox-runner.mjs','convergence-field-integration-build.mjs']:
+              p=root/name
+              s=p.read_text()
+              assert s.count('4fb73f9d6029e2657761e0d827e20fdbabd91edc')==1
+              s=s.replace('4fb73f9d6029e2657761e0d827e20fdbabd91edc','7db9608caa027ffa85516e22481732a5e616db46')
+              if name=='convergence-field-integration-build.mjs':
+                  assert s.count('28f2b5fb65a398314ac934bb53dd046c7094cc6f')==1
+                  s=s.replace('28f2b5fb65a398314ac934bb53dd046c7094cc6f','121ed1c1fb821d20b2dc3a972daf7a3d14d9ed7b')
+              p.write_text(s)
+          PY
+          node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
+          jq -e '.receipt.source_sha=="7db9608caa027ffa85516e22481732a5e616db46" and .receipt.source_blob=="121ed1c1fb821d20b2dc3a972daf7a3d14d9ed7b" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
+      - name: Whole Field build with authored reference only
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          const root=process.env.RUNNER_TEMP;
+          const r=JSON.parse(fs.readFileSync(path.join(root,'queen-convergence-field-test-receipt.json'),'utf8')).receipt;
+          const replacement="p=>String(p?.id||'')===officialId||(String(p?.id||'')!==oldId&&String(p?.name||'').trim().toLocaleLowerCase('it-IT')!=='royaldep')";
+          const claim={ok:true,action:'fabric.execute',kind:'queen.convergence.review.build',source_sha:r.source_sha,source_blob:r.source_blob,project_writes:false,model_calls:0,receipt_id:'a'.repeat(64),candidate_sha256:r.candidate_sha256,replacement};
+          fs.writeFileSync(path.join(root,'queen-convergence-build-claim.json'),JSON.stringify(claim),{mode:0o600,flag:'wx'});
+          JS
+          node private-hive/ops/queen/s14/convergence-field-integration-build.mjs field-source
+          echo F3_CURRENT_FIELD_REFERENCE_ONLY_REQUALIFICATION=PASS
+      - name: Clean transient material
+        if: always()
+        run: rm -rf private-hive field-source "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" "$RUNNER_TEMP/queen-convergence-build-claim.json"
