@@ -321,4 +321,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with: {name: giochem-v34-final-validation-report, path: /tmp/giochem-v34-final-validation-report.json, if-no-files-found: error, retention-days: 90}
       - name: Terminal summary
-        run: jq -r '"GIOCHEM V3.4 terminal external blind verdict: \(.status) | pooled AUC=\(.pooledTargetStandardizedRocAuc) | macro AUC=\(.macroMeanTargetRocAuc) | gates=\(.gates)"' /tmp/giochem-v34-final-validation-report.json >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          jq -r '"GIOCHEM V3.4 terminal external blind verdict: \(.status) | pooled AUC=\(.pooledTargetStandardizedRocAuc) | macro AUC=\(.macroMeanTargetRocAuc) | gates=\(.gates)"' /tmp/giochem-v34-final-validation-report.json >> "$GITHUB_STEP_SUMMARY"
