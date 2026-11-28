@@ -1,0 +1,27 @@
+name: Queen F5 protected readiness gate readback
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f5-final-gate-readback.yml']
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 3
+    steps:
+      - name: Read final readiness gate without any registration or model call
+        shell: bash
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          curl --fail --silent --show-error --max-time 60 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' > "$RUNNER_TEMP/f5-gate.json"
+          jq -c '{ok,activation_ready,readiness_status,readiness_sha256,readiness_run_id,status,grants_provider_credentials,no_auto_merge,no_auto_deploy}' "$RUNNER_TEMP/f5-gate.json"
+          jq -e '.ok==true and .activation_ready==true and .readiness_status=="LIVE_READINESS_VERIFIED" and .readiness_sha256=="35298478ce4fb55feca36c0d97282e9ea3fc562b43b9795961f8f483511eeb5f" and .readiness_run_id==46203826604 and .status=="NOT_REGISTERED" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' "$RUNNER_TEMP/f5-gate.json" >/dev/null
+          echo F5_LIVE_READINESS_VERIFIED_OWNER_NOT_ACTIVATED=PASS
+      - name: Cleanup
+        if: always()
+        run: rm -f "$RUNNER_TEMP/f5-gate.json"
