@@ -1,0 +1,49 @@
+name: Queen F5 independent log receipt readback
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f5-log-read-verification.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 973e1ee0d2c39117ab4804687ad055b591bad136
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Verify only safe log parsing change and actual receipt readback
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_HIVE: '6665b26f16cfc196be98d2c7cbee6bc5bc8f13cc'
+          ISOLATION_RUN_ID: '46203563609'
+          ISOLATION_DIGEST: 'b268fe0e4764fd96ad53df4d630c07fa2e355647617869a41c7fa6fcc655e1f3'
+        run: |
+          set -euo pipefail
+          umask 077
+          p='.github/workflows/queen-f5-readiness-certification.yml'
+          test "$(git diff --name-only HEAD^ HEAD)" = "$p"
+          python3 - <<'PY'
+          import yaml,subprocess,pathlib
+          p=pathlib.Path('.github/workflows/queen-f5-readiness-certification.yml')
+          w=yaml.safe_load(p.read_text())
+          assert w['permissions']=={'contents':'read','actions':'read'}
+          for step in w['jobs']['verify']['steps']:
+              if 'run' in step:subprocess.run(['bash','-n'],input=step['run'],text=True,check=True)
+          step=next(x for x in w['jobs']['verify']['steps'] if x.get('name')=='Verify exact sources and existing execution boundaries')
+          code=step['run'].split("<<'PYISO'\n",1)[1].split('\nPYISO',1)[0]
+          compile(code,'receipt','exec')
+          pathlib.Path('/tmp/f5-exact-parse.py').write_text(code)
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ISOLATION_RUN_ID" > "$RUNNER_TEMP/f5-isolation-run.json"
+          gh api --allow-escape-sequences "repos/$GITHUB_REPOSITORY/actions/jobs/141160981109/logs" > "$RUNNER_TEMP/f5-isolation.log"
+          python3 /tmp/f5-exact-parse.py
+          echo F5_SAFE_LOG_READBACK=PASS
+      - name: Clean log
+        if: always()
+        run: rm -f /tmp/f5-exact-parse.py "$RUNNER_TEMP/f5-isolation-run.json" "$RUNNER_TEMP/f5-isolation.log"
