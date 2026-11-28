@@ -1,0 +1,116 @@
+name: Queen F3 exact guarded review isolation
+run-name: Queen F3 isolation 7db9608caa027ffa85516e22481732a5e616db46 98fa441954c746a505ed9f5cb7f369543f3f3af3
+on:
+  push:
+    branches: [main]
+    paths: ['hive-source-ref.txt']
+  repository_dispatch:
+    types: [queen-f3-isolation-check]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Independently attest exact private review branch isolation
+        shell: bash
+        env:
+          GH_A: ${{ secrets.HIVE_FIELD_SOURCE_TOKEN }}
+          GH_B: ${{ secrets.HIVE_SOURCE_TOKEN }}
+          GH_C: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          V_A: ${{ secrets.HIVE_FIELD_VERCEL_TOKEN }}
+          V_B: ${{ secrets.VERCEL_TOKEN }}
+          V_C: ${{ secrets.VERCEL_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.parse,base64,hashlib,re,datetime,sys
+          from pathlib import Path
+          import yaml
+          REPO='giovannifidel-collab/hive-field'
+          MAIN='7db9608caa027ffa85516e22481732a5e616db46'
+          GUARD='2b75178a04406bd49405dcfc724289f6f5634b50'
+          REF='queen-review-guard-7db9608'
+          BLOB='98fa441954c746a505ed9f5cb7f369543f3f3af3'
+          TEAM='team_5NxsW979cwrtjUVw3DBBlqhk'
+          PROJECT='prj_mMm949u81TrcbXwBRMoCPeQxID6v'
+          def get(url,keys):
+              for k in keys:
+                  token=os.environ.get(k)
+                  if not token: continue
+                  try:
+                      req=urllib.request.Request(url,headers={'Authorization':'Bearer '+token,'Accept':'application/json','User-Agent':'Queen-F3-Independent-Read-Only'})
+                      with urllib.request.urlopen(req,timeout=12) as f:
+                          if f.status==200:return json.load(f)
+                  except Exception:continue
+              raise RuntimeError('F3_READ_AUTHORITY_UNAVAILABLE')
+          def gh(path,repo=REPO):
+              return get('https://api.github.com/repos/'+repo+path,['GH_A','GH_B','GH_C'])
+          def ver(path,params):
+              return get('https://api.vercel.com'+path+'?'+urllib.parse.urlencode({'teamId':TEAM,**params}),['V_A','V_B','V_C'])
+          def check(ok,code):
+              if not ok:raise RuntimeError(code)
+          try:
+              hive=Path('hive-source-ref.txt').read_text().strip()
+              check(re.fullmatch('[a-f0-9]{40}',hive) is not None,'F3_HIVE_POINTER')
+              check(gh('/branches/main','giovannifidel-collab/hive-alveare')['commit']['sha']==hive,'F3_HIVE_SOURCE_DRIFT')
+              pin=gh('/contents/ops/queen/s14/convergence-field-source.mjs?ref='+hive,'giovannifidel-collab/hive-alveare')
+              pin=base64.b64decode(pin['content']).decode()
+              check(all(x in pin for x in [MAIN,GUARD,REF,BLOB]),'F3_HIVE_PIN_MISMATCH')
+              repo=gh('')
+              check(repo['full_name']==REPO and repo['private'] is True and repo['visibility']=='private' and repo['default_branch']=='main','F3_REPOSITORY_SCOPE')
+              check(gh('/branches/main')['commit']['sha']==MAIN,'F3_FIELD_SOURCE_DRIFT')
+              check(gh('/git/ref/heads/'+REF)['object']['sha']==GUARD,'F3_GUARD_REF_DRIFT')
+              commit=gh('/git/commits/'+GUARD)
+              check(commit['sha']==GUARD and [p['sha'] for p in commit['parents']]==[MAIN],'F3_GUARD_PARENT')
+              comp=gh('/compare/'+MAIN+'...'+GUARD)
+              check(comp['status']=='ahead' and comp['ahead_by']==1 and comp['behind_by']==0 and len(comp['files'])==1 and comp['files'][0]['filename']=='vercel.json' and comp['files'][0]['sha']==BLOB,'F3_GUARD_DIFF')
+              def cfg(sha):
+                  f=gh('/contents/vercel.json?ref='+sha)
+                  return f['sha'],json.loads(base64.b64decode(f['content']))
+              _,old=cfg(MAIN)
+              sha,new=cfg(GUARD)
+              check(sha==BLOB and 'git' not in old and new=={**old,'git':{'deploymentEnabled':{'queen-review-*':False}}},'F3_GUARD_CONFIGURATION')
+              # All same-repo PR and push workflows must respect the commit skip marker.
+              workflows=gh('/contents/.github/workflows?ref='+MAIN)
+              check(isinstance(workflows,list) and len(workflows)<100,'F3_WORKFLOW_INVENTORY')
+              for entry in workflows:
+                  if not entry['name'].endswith(('.yml','.yaml')):continue
+                  data=gh('/contents/'+entry['path']+'?ref='+MAIN)
+                  source=yaml.safe_load(base64.b64decode(data['content']))
+                  trigger=source.get('on',source.get(True,{}))
+                  keys=set(trigger if isinstance(trigger,(dict,list)) else [trigger])
+                  check(keys.issubset({'push','pull_request','workflow_dispatch','schedule'}),'F3_UNSAFE_WORKFLOW_TRIGGER')
+              # Enumerate repository webhooks with existing read authority; unknown hooks deny.
+              hooks=gh('/hooks?per_page=100')
+              check(isinstance(hooks,list) and len(hooks)<100,'F3_HOOK_INVENTORY')
+              for hook in hooks:
+                  if hook.get('active') is not True:continue
+                  host=urllib.parse.urlparse(hook.get('config',{}).get('url','')).hostname or ''
+                  check(host=='api.vercel.com','F3_UNRECOGNIZED_ACTIVE_REPOSITORY_HOOK')
+              runs=gh('/actions/runs?head_sha='+GUARD+'&per_page=100')
+              check(runs['total_count']==0,'F3_CANARY_WORKFLOW_STARTED')
+              p=ver('/v9/projects/'+PROJECT,{})
+              check(p['id']==PROJECT and p['accountId']==TEAM and p.get('link',{}).get('type')=='github','F3_VERCEL_LINK')
+              link=p['link']
+              check(link.get('repo')=='hive-field' and link.get('org')=='giovannifidel-collab' and link.get('productionBranch')=='main','F3_VERCEL_GIT_SCOPE')
+              check('deployHooks' in link and isinstance(link['deployHooks'],list),'F3_VERCEL_HOOK_INVENTORY')
+              check(all(x.get('ref')=='main' for x in link['deployHooks']),'F3_VERCEL_UNRECOGNIZED_DEPLOY_HOOK')
+              ds=ver('/v6/deployments',{'projectId':PROJECT,'meta-githubCommitRef':REF,'limit':100})
+              check(isinstance(ds.get('deployments'),list) and len(ds['deployments'])==0,'F3_CANARY_DEPLOYMENT_STARTED_OR_UNFILTERED')
+              ordinary=ver('/v6/deployments',{'projectId':PROJECT,'limit':100})
+              check(any(x.get('readyState',x.get('state'))=='READY' and x.get('target') is None and x.get('meta',{}).get('githubCommitRef','') and not x['meta']['githubCommitRef'].startswith('queen-review-') for x in ordinary['deployments']),'F3_ORDINARY_PREVIEW_UNPROVEN')
+              check(gh('/branches/main')['commit']['sha']==MAIN and gh('/git/ref/heads/'+REF)['object']['sha']==GUARD,'F3_SOURCE_CHANGED_DURING_CHECK')
+              receipt={'kind':'VERIFIED_BRANCH_ISOLATION','repository':REPO,'source_sha':MAIN,'config_blob':BLOB,'review_base_ref':REF,'review_base_sha':GUARD,'namespace':'queen-review-','production_branch':'main','preview_builds_started':0,'candidate_workflows_started':0,'ordinary_preview_preserved':True,'no_other_deployment_hooks':True,'independent_run_id':int(os.environ['GITHUB_RUN_ID']),'relay_sha':os.environ['GITHUB_SHA'],'hive_sha':hive,'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}
+              receipt['receipt_sha256']=hashlib.sha256(json.dumps(receipt,sort_keys=True,separators=(',',':')).encode()).hexdigest()
+              print('F3_VERIFIED_ISOLATION_RECEIPT='+json.dumps(receipt,separators=(',',':')))
+          except Exception as e:
+              # Never expose API response bodies, tokens, hook URLs or raw exceptions.
+              print(str(e) if isinstance(e,RuntimeError) and re.fullmatch('F3_[A-Z_]+',str(e)) else 'F3_UNVERIFIED_READ_OR_SCHEMA')
+              sys.exit(1)
+          PY
