@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - convergence/queen-s3-delegation-v1
+      - fix/field-s3-compatibility-20261128
     paths:
       - '.github/workflows/queen-s3-delegation-certification.yml'
       - '.github/workflows/hive-field-execution-dispatch.yml'

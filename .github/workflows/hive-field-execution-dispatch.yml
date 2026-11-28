@@ -133,6 +133,7 @@ jobs:
           open('/tmp/hive-mission-source-sha','w').write(p['exact_source_sha'])
           print('MISSION_CONTRACT=PASS')
           print('DELEGATION_CONTRACT=PASS')
+          print('MISSION_SCOPE=PASS')
           PY
           echo "source_sha=$(cat /tmp/hive-mission-source-sha)" >> "$GITHUB_OUTPUT"
           echo "task_id=$safe_task" >> "$GITHUB_OUTPUT"
