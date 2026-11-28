@@ -9,6 +9,7 @@ on:
       - convergence/queen-s1-final-pin-v1
       - convergence/s1-existing-family-executor-20261128
       - convergence/s1-review-integration-20261128
+      - fix/s1-integration-terminal-feedback-20261128
     paths:
       - '.github/workflows/queen-s1-event-ingress.yml'
   repository_dispatch:
@@ -260,7 +261,8 @@ jobs:
                   jq -e '.source_sha=="4fb73f9d6029e2657761e0d827e20fdbabd91edc"' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
                   echo "review_build_claimed=true" >> "$GITHUB_OUTPUT"
                 else
-                  jq -e '.execution_verified==true and .school_training==false' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
+                  jq -e '.school_training==false and ((.terminal_status=="VERIFIED" and .execution_verified==true) or ((.terminal_status=="FAILED" or .terminal_status=="UNCERTAIN") and .execution_verified==false))' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
+                  echo "review_terminal=true" >> "$GITHUB_OUTPUT"
                   rm -f "$RUNNER_TEMP/queen-convergence-build-claim.json"
                   echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
                 fi
@@ -317,6 +319,32 @@ jobs:
           HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
           test "$HTTP" = 204
           echo S1_DEPENDENT_REVIEW_BUILD_ENQUEUED=PASS
+
+      - name: Reconcile failed claimed build through existing S1
+        if: failure() && steps.durable.outputs.review_build_claimed == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_JSON: ${{ steps.event.outputs.json }}
+        run: |
+          set -euo pipefail
+          BODY="$(jq -ce '{event_type:"fabric-result",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:.payload}}|select(.client_payload.hop<=.client_payload.max_hops)' <<<"$EVENT_JSON")"
+          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
+          test "$HTTP" = 204
+          echo S1_FAILED_BUILD_RECONCILIATION_ENQUEUED=PASS
+
+      - name: Return independent terminal outcome to Cognitive Core
+        if: steps.durable.outputs.review_terminal == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_JSON: ${{ steps.event.outputs.json }}
+        run: |
+          set -euo pipefail
+          BODY="$(jq -ce '{event_type:"queen-cycle",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:(.payload|.kind="queen.convergence.review.verified")}}|select(.client_payload.hop<=.client_payload.max_hops)' <<<"$EVENT_JSON")"
+          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
+          test "$HTTP" = 204
+          echo S1_TERMINAL_OUTCOME_RETURNED=PASS
 
       - name: Dispatch next event only after completed action
         if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && steps.durable.outputs.complete == 'true' && steps.durable.outputs.scoped_terminal != 'true' && steps.durable.outputs.review_build_next != 'true'
