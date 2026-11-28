@@ -56,13 +56,10 @@ concurrency:
 
 jobs:
   execute:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
     timeout-minutes: 15
     env:
-      SOURCE_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-      CF_TOKEN: ${{ secrets.HIVE_CF_AIG_TOKEN }}
-      CF_ACCOUNT: ${{ secrets.HIVE_CF_ACCOUNT_ID }}
-      MODEL: '@cf/meta/llama-3.1-8b-instruct-fp8'
       TARGET_REPO: giovannifidel-collab/hive-field
       TARGET_BRANCH: main
       PROD_URL: https://hive-field-v8.vercel.app
@@ -87,7 +84,8 @@ jobs:
           task="${DISPATCH_TASK:-${INPUT_TASK:-exec-${GITHUB_RUN_ID}}}"
           requested_mode="${DISPATCH_MODE:-${INPUT_MODE:-ai}}"
           case "$requested_mode" in
-            ai|proof|preflight) mode="$requested_mode" ;;
+            preflight) mode="$requested_mode" ;;
+            ai|proof) echo "EXECUTOR_REQUEST=DENIED_LEGACY_MUTATION_PATH_REQUIRES_CERTIFIED_DRAFT_ADAPTER"; exit 2 ;;
             *) echo 'EXECUTOR_REQUEST=REJECTED_MODE'; exit 2 ;;
           esac
           [ -n "$goal" ] || { echo 'EXECUTOR_REQUEST=REJECTED_EMPTY_GOAL'; exit 2; }
@@ -136,7 +134,7 @@ jobs:
           print('MISSION_CONTRACT=PASS')
           print('DELEGATION_CONTRACT=PASS')
           PY
-          printf 'goal<<__HIVE_GOAL__\n%s\n__HIVE_GOAL__\n' "$goal" >> "$GITHUB_OUTPUT"
+          echo "source_sha=$(cat /tmp/hive-mission-source-sha)" >> "$GITHUB_OUTPUT"
           echo "task_id=$safe_task" >> "$GITHUB_OUTPUT"
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo 'EXECUTOR_REQUEST=ACCEPTED'
@@ -144,237 +142,69 @@ jobs:
 
       - name: Validate execution credentials
         shell: bash
+        env:
+          SOURCE_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
         run: |
           set -euo pipefail
-          [ -n "${SOURCE_TOKEN:-}" ] || { echo 'SOURCE_TOKEN=MISSING'; exit 3; }
-          [ -n "${CF_TOKEN:-}" ] || { echo 'CF_TOKEN=MISSING'; exit 3; }
-          [ -n "${CF_ACCOUNT:-}" ] || { echo 'CF_ACCOUNT=MISSING'; exit 3; }
-          echo 'EXECUTOR_CREDENTIALS=PASS'
+          test -n "$SOURCE_TOKEN"
+          echo EXECUTOR_CREDENTIALS=PASS
 
       - name: Clone authoritative private source
-        shell: bash
-        run: |
-          set -euo pipefail
-          cat >/tmp/hive-askpass <<'EOF'
-          #!/usr/bin/env bash
-          case "$1" in
-            *Username*) printf '%s\n' 'x-access-token' ;;
-            *Password*) printf '%s\n' "$SOURCE_TOKEN" ;;
-          esac
-          EOF
-          chmod 700 /tmp/hive-askpass
-          export GIT_ASKPASS=/tmp/hive-askpass GIT_TERMINAL_PROMPT=0
-          git clone --quiet --depth=1 --branch "$TARGET_BRANCH" "https://github.com/${TARGET_REPO}.git" /tmp/hive-field
-          cd /tmp/hive-field
-          git rev-parse HEAD >/tmp/hive-base-sha
-          base="$(cat /tmp/hive-base-sha)"
-          expected="$(cat /tmp/hive-mission-source-sha)"
-          [ "$base" = "$expected" ] || { echo "MISSION_SOURCE_SHA_MISMATCH expected=$expected actual=$base"; exit 6; }
-          echo "TARGET_BASE_SHA=$base"
-          echo 'MISSION_SOURCE_SHA=PASS'
-          echo 'PRIVATE_SOURCE_CLONE=PASS'
+        uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: ${{ steps.request.outputs.source_sha }}
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-field
 
       - name: Baseline quality gate
         shell: bash
-        working-directory: /tmp/hive-field
+        env:
+          EXACT_SHA: ${{ steps.request.outputs.source_sha }}
         run: |
           set -euo pipefail
-          npm run check
-          npm run build
-          git reset --hard HEAD >/dev/null
-          git clean -fd >/dev/null
-          echo 'BASELINE_GATE=PASS'
+          test "$(git -C private-field rev-parse HEAD)" = "$EXACT_SHA"
+          git -C private-field archive --format=tar HEAD > "$RUNNER_TEMP/field-source.tar"
+          chmod 644 "$RUNNER_TEMP/field-source.tar"
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 1024m --cpus 2 --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=128m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=512m --mount "type=bind,source=$RUNNER_TEMP/field-source.tar,target=/source.tar,readonly" --workdir /work -e HOME=/tmp -e VERCEL_ENV=test -e HF_CALENDAR_LIVE_QA=false node:22-alpine sh -ec 'tar -xf /source.tar; test ! -e .git; test -z "${SOURCE_TOKEN:-}${CF_TOKEN:-}${GH_TOKEN:-}${GITHUB_TOKEN:-}"; npm run check; npm run build' > "$RUNNER_TEMP/field-isolation.log" 2>&1 || rc=$?
+          echo "FIELD_ISOLATED_QUALITY_GATES_EXIT=$rc"
+          test "$rc" = 0
+          echo BASELINE_GATE=PASS
 
+      # The old live dispatcher is intentionally limited to a read-only preflight
+      # until an independently certified private-draft adapter replaces it.
+      # Retain proof step names for the current Queen receipt contract.
       - name: Produce candidate change
-        if: steps.request.outputs.mode != 'preflight'
-        shell: bash
-        env:
-          GOAL: ${{ steps.request.outputs.goal }}
-          TASK_ID: ${{ steps.request.outputs.task_id }}
-          MODE: ${{ steps.request.outputs.mode }}
-        working-directory: /tmp/hive-field
-        run: |
-          set -euo pipefail
-          if [ "$MODE" = "proof" ]; then
-            mkdir -p .hive
-            cat >.hive/execution-dispatcher.json <<'JSON'
-          {
-            "schema_version": 1,
-            "project": "hive-field",
-            "executor": "hive-public-execution-dispatcher",
-            "source_repo": "giovannifidel-collab/hive-field",
-            "quality_gates": ["npm run check", "npm run build"],
-            "deployment": "vercel-git-main",
-            "policy": {
-              "fail_closed": true,
-              "optimistic_concurrency": true,
-              "paid_fallback": false,
-              "secret_commit": false
-            }
-          }
-          JSON
-            echo 'CANDIDATE_SOURCE=DETERMINISTIC_PROOF'
-            exit 0
-          fi
-
-          python3 - <<'PY'
-          import json, os
-          from pathlib import Path
-          root=Path('.')
-          names=['README.md','package.json','build.mjs','test.mjs','enhancements.js','enhancements.css','api/hf-geocode.js','patch-v9.11.18.js']
-          parts=[]
-          total=0
-          for name in names:
-              p=root/name
-              if not p.is_file():
-                  continue
-              text=p.read_text(encoding='utf-8', errors='replace')
-              cap=24000 if name=='patch-v9.11.18.js' else 18000
-              text=text[:cap]
-              block=f'\n===== FILE: {name} =====\n{text}\n'
-              if total+len(block)>70000:
-                  break
-              parts.append(block); total+=len(block)
-          goal=os.environ['GOAL']
-          system=(
-              'You are the coding worker inside HIVE Execution Dispatcher. '
-              'Return ONLY a unified git diff that can be applied with git apply, or exactly NO_CHANGE. '
-              'Make one small, high-confidence, backwards-compatible improvement that advances the owner goal. '
-              'Never modify package.json, vercel.json, .github, .hive, lockfiles, credentials, secrets, auth, billing, or deployment configuration. '
-              'Never delete files. Prefer an existing JS/MJS/CSS/test/README file. Do not claim tests passed; they run after your patch.'
-          )
-          user='OWNER GOAL:\n'+goal+'\n\nREPOSITORY CONTEXT:'+''.join(parts)
-          req={'messages':[{'role':'system','content':system},{'role':'user','content':user}], 'max_tokens':1800, 'temperature':0.05}
-          Path('/tmp/hive-ai-request.json').write_text(json.dumps(req),encoding='utf-8')
-          PY
-          response=/tmp/hive-ai-response.json
-          code="$(curl -sS -o "$response" -w '%{http_code}' -X POST \
-            -H "Authorization: Bearer ${CF_TOKEN}" \
-            -H 'Content-Type: application/json' \
-            --data-binary @/tmp/hive-ai-request.json \
-            "https://api.cloudflare.com/client/v4/accounts/${CF_ACCOUNT}/ai/run/${MODEL}")"
-          echo "AI_PATCH_HTTP=$code"
-          [ "$code" = 200 ] || { echo 'CANDIDATE_SOURCE=AI_FAILED'; exit 4; }
-          python3 - "$response" <<'PY'
-          import json,re,sys
-          from pathlib import Path
-          d=json.load(open(sys.argv[1],encoding='utf-8'))
-          text=str((d.get('result') or {}).get('response') or '').strip()
-          text=re.sub(r'^```(?:diff)?\s*','',text,flags=re.I)
-          text=re.sub(r'\s*```$','',text)
-          if not text:
-              raise SystemExit('empty AI patch')
-          if text.strip()=='NO_CHANGE':
-              Path('/tmp/hive-no-change').write_text('1')
-          else:
-              Path('/tmp/hive-candidate.diff').write_text(text+'\n',encoding='utf-8')
-          PY
-          if [ -f /tmp/hive-no-change ]; then
-            echo 'CANDIDATE_SOURCE=AI_NO_CHANGE'
-            exit 0
-          fi
-          git apply --check /tmp/hive-candidate.diff
-          git apply /tmp/hive-candidate.diff
-          echo 'CANDIDATE_SOURCE=AI_PATCH'
-
+        if: ${{ false }}
+        run: exit 1
       - name: Enforce mutation policy
-        if: steps.request.outputs.mode != 'preflight'
-        id: policy
-        shell: bash
-        working-directory: /tmp/hive-field
-        run: |
-          set -euo pipefail
-          status="$(git status --porcelain=v1 --untracked-files=all)"
-          if [ -z "$status" ]; then
-            echo 'changed=false' >> "$GITHUB_OUTPUT"
-            echo 'MUTATION_POLICY=NO_CHANGE'
-            exit 0
-          fi
-          mapfile -t tracked < <(git diff --name-only --diff-filter=ACM)
-          mapfile -t untracked < <(git ls-files --others --exclude-standard)
-          files=("${tracked[@]}" "${untracked[@]}")
-          deleted="$(git diff --name-only --diff-filter=D)"
-          [ -z "$deleted" ] || { echo 'MUTATION_POLICY=REJECT_DELETE'; exit 5; }
-          for f in "${files[@]}"; do
-            [ -n "$f" ] || continue
-            case "$f" in
-              .hive/execution-dispatcher.json|README.md|*.js|*.mjs|*.css|api/*.js) ;;
-              *) echo "MUTATION_POLICY=REJECT_PATH:$f"; exit 5 ;;
-            esac
-            case "$f" in
-              package.json|vercel.json|.github/*|*.lock|package-lock.json) echo "MUTATION_POLICY=REJECT_SENSITIVE_PATH:$f"; exit 5 ;;
-            esac
-          done
-          [ ${#files[@]} -le 4 ] || { echo 'MUTATION_POLICY=REJECT_TOO_MANY_FILES'; exit 5; }
-          printf '%s\n' "${files[@]}" >/tmp/hive-changed-files
-          python3 - <<'PY'
-          import fnmatch,json
-          m=json.load(open('/tmp/hive-mission.json'))
-          allowed=(m.get('scope') or {}).get('allowed_paths') or []
-          files=[x.strip() for x in open('/tmp/hive-changed-files') if x.strip()]
-          bad=[f for f in files if not any(fnmatch.fnmatchcase(f,p) for p in allowed)]
-          if bad: raise SystemExit('MISSION_SCOPE_REJECT:'+','.join(bad))
-          print('MISSION_SCOPE=PASS')
-          PY
-          echo 'changed=true' >> "$GITHUB_OUTPUT"
-          echo "MUTATION_FILES=${#files[@]}"
-          echo 'MUTATION_POLICY=PASS'
-
+        if: ${{ false }}
+        run: exit 1
       - name: Post-change quality gate
-        if: steps.policy.outputs.changed == 'true'
-        shell: bash
-        working-directory: /tmp/hive-field
-        run: |
-          set -euo pipefail
-          npm run check
-          npm run build
-          echo 'POST_CHANGE_GATE=PASS'
-
+        if: ${{ false }}
+        run: exit 1
       - name: Commit and publish only verified change
-        if: steps.policy.outputs.changed == 'true'
-        shell: bash
-        env:
-          TASK_ID: ${{ steps.request.outputs.task_id }}
-        working-directory: /tmp/hive-field
-        run: |
-          set -euo pipefail
-          export GIT_ASKPASS=/tmp/hive-askpass GIT_TERMINAL_PROMPT=0
-          base="$(cat /tmp/hive-base-sha)"
-          remote="$(git ls-remote origin "refs/heads/${TARGET_BRANCH}" | awk '{print $1}')"
-          [ "$remote" = "$base" ] || { echo 'OPTIMISTIC_CONCURRENCY=REJECTED'; exit 6; }
-          git config user.name 'HIVE Execution Dispatcher'
-          git config user.email 'hive-executor@users.noreply.github.com'
-          git add -A
-          git commit -m "hive(exec): verified Queen task ${TASK_ID}" >/dev/null
-          commit="$(git rev-parse HEAD)"
-          git push --quiet origin "HEAD:${TARGET_BRANCH}"
-          echo "TARGET_COMMIT_SHA=$commit"
-          echo 'VERIFIED_PUSH=PASS'
-
+        if: ${{ false }}
+        run: exit 1
       - name: Production smoke gate
-        if: steps.policy.outputs.changed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          ok=0
-          for i in 1 2 3 4 5 6; do
-            code="$(curl -L -sS -o /dev/null -w '%{http_code}' --max-time 20 "$PROD_URL" || true)"
-            if [ "$code" = 200 ]; then ok=1; break; fi
-            sleep 10
-          done
-          echo "PRODUCTION_HTTP=${code:-000}"
-          [ "$ok" = 1 ] || { echo 'PRODUCTION_SMOKE=FAIL'; exit 7; }
-          echo 'PRODUCTION_SMOKE=PASS'
+        if: ${{ false }}
+        run: exit 1
 
       - name: Final proof
         shell: bash
+        env:
+          SOURCE_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          EXACT_SHA: ${{ steps.request.outputs.source_sha }}
         run: |
           set -euo pipefail
-          echo 'MISSION_CONTRACT=PASS'
-          echo 'DELEGATION_CONTRACT=PASS'
-          if [ "${{ steps.request.outputs.mode }}" = "preflight" ]; then
-            echo 'PROJECT_MUTATION_PERFORMED=false'
-            echo 'DELEGATION_PREFLIGHT=PASS'
-          fi
-          echo 'HIVE_EXECUTION_DISPATCHER=PASS'
-          echo 'PAID_FALLBACK=false'
+          test "$EXACT_SHA" = "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)"
+          echo MISSION_SOURCE_SHA=PASS
+          echo PROJECT_MUTATION_PERFORMED=false
+          echo DELEGATION_PREFLIGHT=PASS
+          echo HIVE_EXECUTION_DISPATCHER=PASS
+          echo PAID_FALLBACK=false
+      - name: Cleanup
+        if: always()
+        run: rm -rf private-field "$RUNNER_TEMP/field-source.tar" "$RUNNER_TEMP/field-isolation.log" /tmp/hive-mission.json /tmp/hive-delegation.json /tmp/hive-mission-source-sha
