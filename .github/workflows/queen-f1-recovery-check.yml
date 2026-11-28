@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 75e1b7f8a75356ae764a74b3e786fff6e49af615
+          ref: 71439e4f9d48b4d302ca7875523fe3bac3870123
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = 75e1b7f8a75356ae764a74b3e786fff6e49af615
+          test "$(git -C private-hive rev-parse HEAD)" = 71439e4f9d48b4d302ca7875523fe3bac3870123
           jq -e '.status=="CANDIDATE_NOT_ACTIVATABLE" and .limits.no_auto_merge==true and .limits.no_auto_deploy==true' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           git -C private-hive archive HEAD > "$RUNNER_TEMP/f1-source.tar"
           chmod 644 "$RUNNER_TEMP/f1-source.tar"
@@ -30,6 +30,57 @@ jobs:
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f1-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs' > "$RUNNER_TEMP/f1-test.log" 2>&1 || rc=$?
           grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/f1-test.log"
           test "$rc" = 0
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/pfarma-ci
+          ref: a2a216232f5ef17fb11a0211f15e2b31d2653487
+          persist-credentials: false
+          path: relay-source
+      - name: Verify exact signer syntax and bounded repair conditions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C relay-source rev-parse HEAD)" = a2a216232f5ef17fb11a0211f15e2b31d2653487
+          node --check private-hive/ops/queen/s14/s14-sandbox-runner.mjs
+          node --check private-hive/cloudflare/functions/_lib/convergence-field-runtime.js
+          python3 - <<'PY'
+          import yaml,subprocess
+          p='relay-source/.github/workflows/queen-owner-seven-day-mandate-v1.yml'
+          y=yaml.safe_load(open(p))
+          j=y['jobs']['sign-owner']
+          assert j['if']=="github.event_name == 'workflow_dispatch'"
+          steps=j['steps']
+          ids={s['id']:s for s in steps if 'id' in s}
+          assert 'steps.field_first_test.outcome' in ids['field_repair']['if']
+          assert 'steps.field_repair_quota.outcome' in ids['field_repair']['if']
+          assert 'steps.field_repair.outcome' in ids['field_repair_test']['if']
+          assert 'steps.field_repair_test.outcome' in ids['field_settle']['if']
+          assert not any(s.get('continue-on-error') for s in steps)
+          for step in steps:
+              if 'run' not in step:continue
+              s=step['run']
+              subprocess.run(['bash','-n'],input=s,text=True,check=True)
+              if "<<'JS'\n" in s:
+                  js=s.split("<<'JS'\n",1)[1].rsplit('\nJS',1)[0]
+                  subprocess.run(['node','--input-type=module','--check'],input=js,text=True,check=True)
+              if "<<'PY'\n" in s:
+                  py=s.split("<<'PY'\n",1)[1].rsplit('\nPY',1)[0]
+                  compile(py,'embedded.py','exec')
+          print('F1_SIGNER_SOURCE_SYNTAX=PASS')
+          PY
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: 4fb73f9d6029e2657761e0d827e20fdbabd91edc
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: field-source
+      - name: Isolated Field reference regression only
+        shell: bash
+        run: |
+          set -euo pipefail
+          node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
+          jq -e '.receipt.mode=="authored_harness_fixture_not_model_evidence" and .receipt.model_calls==0 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
       - name: Cleanup private test material
         if: always()
-        run: rm -rf private-hive "$RUNNER_TEMP/f1-source.tar" "$RUNNER_TEMP/f1-test.log"
+        run: rm -rf private-hive relay-source field-source "$RUNNER_TEMP/f1-source.tar" "$RUNNER_TEMP/f1-test.log" "$RUNNER_TEMP/queen-convergence-field-test-receipt.json"
