@@ -274,7 +274,7 @@ jobs:
         if: inputs.approve_convergence_mandate == true
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 7db9608caa027ffa85516e22481732a5e616db46
+          ref: 07cf51a68c6f563fdd8450ff6a4794e21613ac08
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -285,7 +285,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git -C private-hive rev-parse HEAD)" = "$CONVERGENCE_HIVE_SHA"
-          test "$(git -C field-source rev-parse HEAD)" = 7db9608caa027ffa85516e22481732a5e616db46
+          test "$(git -C field-source rev-parse HEAD)" = 07cf51a68c6f563fdd8450ff6a4794e21613ac08
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
@@ -409,7 +409,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git -C private-hive rev-parse HEAD)" = "$CONVERGENCE_HIVE_SHA"
-          test "$(git -C field-source rev-parse HEAD)" = 7db9608caa027ffa85516e22481732a5e616db46
+          test "$(git -C field-source rev-parse HEAD)" = 07cf51a68c6f563fdd8450ff6a4794e21613ac08
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
