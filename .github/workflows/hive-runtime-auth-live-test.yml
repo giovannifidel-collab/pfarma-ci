@@ -57,21 +57,21 @@ jobs:
           LOC="$(awk 'BEGIN{IGNORECASE=1} /^location:/ {$1=""; sub(/^ /,""); gsub(/\r/,""); print; exit}' /tmp/headers || true)"
           if [[ -n "$LOC" ]]; then
             python3 - "$LOC" <<'PY'
-import sys, urllib.parse
-u=urllib.parse.urlparse(sys.argv[1])
-print('HIVE_RUNTIME_REDIRECT_HOST=' + (u.hostname or 'UNKNOWN'))
-q=urllib.parse.parse_qs(u.query)
-for key in ('aud','kid','redirect_url','meta'):
-    if key in q:
-        if key == 'redirect_url':
-            try:
-                ru=urllib.parse.urlparse(q[key][0])
-                print('REDIRECT_URL_HOST=' + (ru.hostname or 'UNKNOWN'))
-            except Exception:
-                pass
-        else:
-            print(f'REDIRECT_QUERY_{key.upper()}=PRESENT')
-PY
+          import sys, urllib.parse
+          u=urllib.parse.urlparse(sys.argv[1])
+          print('HIVE_RUNTIME_REDIRECT_HOST=' + (u.hostname or 'UNKNOWN'))
+          q=urllib.parse.parse_qs(u.query)
+          for key in ('aud','kid','redirect_url','meta'):
+              if key in q:
+                  if key == 'redirect_url':
+                      try:
+                          ru=urllib.parse.urlparse(q[key][0])
+                          print('REDIRECT_URL_HOST=' + (ru.hostname or 'UNKNOWN'))
+                      except Exception:
+                          pass
+                  else:
+                      print(f'REDIRECT_QUERY_{key.upper()}=PRESENT')
+          PY
           fi
 
           if [[ "$CODE" == "200" ]] && jq -e '.ok == true' /tmp/body >/dev/null 2>&1; then
