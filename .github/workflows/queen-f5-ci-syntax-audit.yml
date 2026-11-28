@@ -1,0 +1,65 @@
+name: Queen F5 independent CI syntax and boundary audit
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f5-ci-syntax-audit.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b83bf1a02f429c596b2e61543f70403c4b92bb15
+          persist-credentials: false
+          path: relay
+      - name: Check existing runtime auth YAML and bash without credentials or inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd relay
+          python3 - <<'PY'
+          import yaml, pathlib, subprocess, ast, re
+          name='.github/workflows/hive-runtime-auth-live-test.yml'
+          source=pathlib.Path(name).read_text()
+          w=yaml.safe_load(source)
+          jobs=w['jobs']
+          assert w['permissions']=={'contents':'read'} and list(jobs)==['test']
+          run=jobs['test']['steps'][0]['run']
+          subprocess.run(['bash','-n'],input=run,text=True,check=True)
+          py=run.split("<<'PY'\n",1)[1].split('\nPY\n',1)[0]
+          ast.parse(py)
+          assert 'HIVE_RUNTIME_AUTH=PASS' in run and 'exit 3' in run
+          print('F5_RUNTIME_AUTH_YAML_BASH_PYTHON=PASS')
+          other=pathlib.Path('.github/workflows/giochem-validation-v34-final-blind-litpcba-v2.yml')
+          try:yaml.safe_load(other.read_text())
+          except yaml.YAMLError as exc:
+              mark=getattr(exc,'problem_mark',None)
+              print('F5_GIOCHEM_YAML_INVALID_LINE='+str(mark.line+1 if mark else 'unknown'))
+          else: print('F5_GIOCHEM_YAML_PARSE=PASS')
+          PY
+      - name: Inventory existing public boundary exceptions without permitting them
+        shell: bash
+        run: |
+          cd relay
+          python3 - <<'PY'
+          import importlib.util, pathlib, collections
+          p=pathlib.Path('tools/validate_public_repo.py')
+          spec=importlib.util.spec_from_file_location('boundary',p)
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          counts=collections.Counter()
+          for f in pathlib.Path('.').rglob('*'):
+              if not f.is_file() or f.parts[0] in {'.git','__pycache__'} or '__pycache__' in f.parts:continue
+              try:
+                  ok=m._allowed(pathlib.PurePosixPath(f.as_posix()))
+              except SystemExit:
+                  counts['sensitive_or_invalid_json']+=1;continue
+              if not ok:
+                  root=f.parts[0]
+                  group=('hive' if root.startswith('hive') or root=='ops' else 'giochem' if root.startswith('giochem') else 'other')
+                  counts[group]+=1
+          for k,v in sorted(counts.items()):print('F5_PUBLIC_BOUNDARY_EXCEPTION_'+k.upper()+'='+str(v))
+          print('F5_PUBLIC_GUARD_NOT_RELAXED=TRUE')
+          PY
