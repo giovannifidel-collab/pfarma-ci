@@ -77,7 +77,7 @@ jobs:
           set -euo pipefail
           test "$(git -C field-source rev-parse HEAD)" = 492b516879208e2c53f156c1de9be28b10ee27ff
           node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
-          jq -e '.receipt.source_sha=="492b516879208e2c53f156c1de9be28b10ee27ff" and .receipt.source_blob=="121ed1c1fb821d20b2dc3a972daf7a3d14d9ed7b" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
+          jq -e '.receipt.source_sha=="492b516879208e2c53f156c1de9be28b10ee27ff" and .receipt.source_blob=="2044ec543542cb82a50de657701376810ba509dc" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
