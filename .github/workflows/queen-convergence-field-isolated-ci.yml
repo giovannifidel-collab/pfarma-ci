@@ -14,7 +14,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: e65b1e3541424478efaf4d879b268d3df4c01ff9
+          ref: 24a5ad95917e864107ed3d905b91e24d262e59a3
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -22,7 +22,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = e65b1e3541424478efaf4d879b268d3df4c01ff9
+          test "$(git -C private-hive rev-parse HEAD)" = 24a5ad95917e864107ed3d905b91e24d262e59a3
           rc=0
           docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 512m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --mount "type=bind,source=$GITHUB_WORKSPACE/private-hive,target=/project,readonly" --workdir /project node:22-alpine node --test ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs > "$RUNNER_TEMP/mandate-tests.log" 2>&1 || rc=$?
           grep -E '^# (tests|pass|fail|skipped) [0-9]+$' "$RUNNER_TEMP/mandate-tests.log"
@@ -63,3 +63,31 @@ jobs:
       - name: Cleanup
         if: always()
         run: rm -rf private-field "$RUNNER_TEMP/field-source.tar" "$RUNNER_TEMP/field-isolation.log"
+  signer-source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify exact V2 signer candidate and syntax without secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD:.github/workflows/queen-owner-seven-day-mandate-v1.yml)" = a274dde2c2d62c6fc4caa85f1e0c4089edec6eee
+          python3 - <<'PY'
+          import yaml,subprocess
+          p='.github/workflows/queen-owner-seven-day-mandate-v1.yml'
+          y=yaml.safe_load(open(p))
+          scripts=[s['run'] for j in y['jobs'].values() for s in j.get('steps',[]) if 'run' in s]
+          for s in scripts:
+              subprocess.run(['bash','-n'],input=s,text=True,check=True)
+              if "<<'JS'\n" in s:
+                  js=s.split("<<'JS'\n",1)[1].rsplit('\nJS',1)[0]
+                  subprocess.run(['node','--input-type=module','--check'],input=js,text=True,check=True)
+          assert y['jobs']['sign-owner']['if']=="github.event_name == 'workflow_dispatch'"
+          assert y['jobs']['sign-owner']['permissions']['id-token']=='write'
+          assert 'CONVERGENCE_EXECUTORS_NOT_CERTIFIED' in '\n'.join(scripts)
+          print('CONVERGENCE_SIGNER_SOURCE_SYNTAX=PASS')
+          PY
