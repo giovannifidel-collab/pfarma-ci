@@ -1,5 +1,5 @@
 name: Queen F3 exact guarded review isolation
-run-name: Queen F3 isolation f70e88e33b0e52c0a3d07d566583582edb2500d4 98fa441954c746a505ed9f5cb7f369543f3f3af3
+run-name: Queen F3 isolation 492b516879208e2c53f156c1de9be28b10ee27ff 98fa441954c746a505ed9f5cb7f369543f3f3af3
 on:
   push:
     branches: [main]
@@ -33,9 +33,9 @@ jobs:
           from pathlib import Path
           import yaml
           REPO='giovannifidel-collab/hive-field'
-          MAIN='f70e88e33b0e52c0a3d07d566583582edb2500d4'
-          GUARD='bd9e8b7311bb2c6adfabd08d603159045cedd92e'
-          REF='queen-review-guard-f70e88e'
+          MAIN='492b516879208e2c53f156c1de9be28b10ee27ff'
+          GUARD='7a35c8ff520daa4a39ae62e518f1b83b78dc8f12'
+          REF='queen-review-guard-492b516'
           BLOB='98fa441954c746a505ed9f5cb7f369543f3f3af3'
           TEAM='team_5NxsW979cwrtjUVw3DBBlqhk'
           PROJECT='prj_mMm949u81TrcbXwBRMoCPeQxID6v'
