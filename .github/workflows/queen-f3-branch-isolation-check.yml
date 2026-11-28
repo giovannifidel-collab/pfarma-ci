@@ -3,7 +3,7 @@ run-name: Queen F3 isolation 07cf51a68c6f563fdd8450ff6a4794e21613ac08 98fa441954
 on:
   push:
     branches: [main]
-    paths: ['hive-source-ref.txt']
+    paths: ['hive-source-ref.txt', '.github/workflows/queen-f3-branch-isolation-check.yml']
   repository_dispatch:
     types: [queen-f3-isolation-check]
 permissions:
