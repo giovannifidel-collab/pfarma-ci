@@ -1,0 +1,34 @@
+name: Queen F4 independent canonical S2 feedback
+on:
+  push:
+    branches: [verify/queen-f4-feedback-20261128]
+    paths: ['.github/workflows/queen-f4-feedback-check.yml']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 96f0929216516dff2cc11acd267cd3b4242484a0
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - name: Independently verify F4 and prior canonical regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = 96f0929216516dff2cc11acd267cd3b4242484a0
+          git -C private-hive archive HEAD > "$RUNNER_TEMP/f4-source.tar"
+          chmod 644 "$RUNNER_TEMP/f4-source.tar"
+          rc=0
+          docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 768m --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=64m --tmpfs /work:rw,nosuid,nodev,mode=1777,size=256m --mount "type=bind,source=$RUNNER_TEMP/f4-source.tar,target=/source.tar,readonly" --workdir /work node:22-alpine sh -ec 'tar -xf /source.tar; node --test ops/queen/memory/convergence-feedback.test.mjs ops/queen/school/tests/s12-evidence-review.test.mjs ops/queen/school/tests/s13-transfer-exam.test.mjs ops/queen/s12/tests/convergence-private-draft.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s14/s14-functional-proof.test.mjs ops/queen/s14/s1-family-cloud-bridge.test.mjs ops/queen/s14/queen-operational-route.test.mjs ops/queen/s10/tests/s10-final-consolidation-candidate.test.mjs ops/queen/s11/tests/s11-bounded-continuity.test.mjs; node ops/queen/memory/memory-engine.mjs; node ops/queen/school/learning-policy.mjs' > "$RUNNER_TEMP/f4-test.log" 2>&1 || rc=$?
+          grep -E '^# (tests|pass|fail|skipped) [0-9]+$|^not ok [0-9]+ - ' "$RUNNER_TEMP/f4-test.log" | cut -c1-220
+          test "$rc" = 0
+      - name: Clean private material
+        if: always()
+        run: rm -rf private-hive "$RUNNER_TEMP/f4-source.tar" "$RUNNER_TEMP/f4-test.log"
