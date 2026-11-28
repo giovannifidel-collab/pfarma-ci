@@ -28,7 +28,55 @@ jobs:
           for s in steps.values():
               if 'run' in s: subprocess.run(['bash','-n'],input=s['run'],text=True,check=True)
           for n in ['Produce candidate change','Enforce mutation policy','Post-change quality gate','Commit and publish only verified change','Production smoke gate']:
-              assert steps[n]['if']=='${{ false }}'
+              assert steps[n]['if']=='
+          assert 'git push' not in raw and 'llama-3.1' not in raw
+          baseline=steps['Baseline quality gate']['run']
+          for x in ['--network none','--read-only','--cap-drop ALL','--user 65534:65534','git -C private-field archive','npm run check; npm run build']:
+              assert x in baseline
+          assert 'secrets.' not in baseline and 'secrets.' not in str(steps['Baseline quality gate'].get('env'))
+          intake=steps['Resolve trusted execution request']['run']
+          with tempfile.TemporaryDirectory() as t:
+              for mode in ['ai','proof','invalid']:
+                  e={**os.environ,'DISPATCH_MODE':mode,'DISPATCH_GOAL':'test','GITHUB_RUN_ID':'123','GITHUB_OUTPUT':t+'/out'}
+                  result=subprocess.run(['bash','-c',intake],env=e,capture_output=True,text=True)
+                  assert result.returncode==2
+                  assert not Path(t+'/out').exists()
+          print('FIELD_LEGACY_MUTATION_DENIAL=PASS')
+          print('FIELD_SECRETLESS_BASELINE_POLICY=PASS')
+          PY
+  baseline:
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: relay
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: eb153ff0b1fc5d3bcfd362b34eb2e25e60484738
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-field
+      - name: Execute exact new baseline step
+        shell: bash
+        env:
+          EXACT_SHA: eb153ff0b1fc5d3bcfd362b34eb2e25e60484738
+        run: |
+          set -euo pipefail
+          test "$(git -C relay rev-parse HEAD:.github/workflows/hive-field-execution-dispatch.yml)" = 32698c1a4d70fe98904c345345da3bc21fd99c21
+          python3 - <<'PY'
+          import yaml,subprocess
+          j=yaml.safe_load(open('relay/.github/workflows/hive-field-execution-dispatch.yml'))['jobs']['execute']
+          script=next(s['run'] for s in j['steps'] if s['name']=='Baseline quality gate')
+          subprocess.run(['bash','-c',script],check=True)
+          PY
+      - name: Cleanup
+        if: always()
+        run: rm -rf private-field "$RUNNER_TEMP/field-source.tar" "$RUNNER_TEMP/field-isolation.log"
++'{{ false }}'
           assert 'git push' not in raw and 'llama-3.1' not in raw
           baseline=steps['Baseline quality gate']['run']
           for x in ['--network none','--read-only','--cap-drop ALL','--user 65534:65534','git -C private-field archive','npm run check; npm run build']:
