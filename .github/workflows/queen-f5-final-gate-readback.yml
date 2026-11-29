@@ -20,7 +20,7 @@ jobs:
           umask 077
           curl --fail --silent --show-error --max-time 60 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' > "$RUNNER_TEMP/f5-gate.json"
           jq -c '{ok,activation_ready,readiness_status,readiness_sha256,readiness_run_id,status,grants_provider_credentials,no_auto_merge,no_auto_deploy}' "$RUNNER_TEMP/f5-gate.json"
-          jq -e '.ok==true and .activation_ready==true and .readiness_status=="LIVE_READINESS_VERIFIED" and .readiness_sha256=="487d7fde7c0bf38f521559f382d450d8c97df2454217eb25f6729909303440a6" and .readiness_run_id==46209192290 and .status=="NOT_REGISTERED" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' "$RUNNER_TEMP/f5-gate.json" >/dev/null
+          jq -e '.ok==true and .activation_ready==true and .readiness_status=="LIVE_READINESS_VERIFIED" and .readiness_sha256=="4a684ae968926dcf89223915e1c09d418e3da2179cb7f3debf2a59f79633f924" and .readiness_run_id==46213523732 and .status=="REVOKED" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' "$RUNNER_TEMP/f5-gate.json" >/dev/null
           echo F5_LIVE_READINESS_VERIFIED_OWNER_NOT_ACTIVATED=PASS
       - name: Cleanup
         if: always()
