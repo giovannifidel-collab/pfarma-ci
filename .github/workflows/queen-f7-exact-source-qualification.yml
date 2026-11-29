@@ -239,20 +239,20 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 6552ca2021b0563a3d1bd8d87670ccac62c5e098
+          ref: 5c5fa7d27173f2ea6f85489520d68917b7da53b3
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           fetch-depth: 0
           path: private-hive
-      - name: Qualify exact two-file batched feedback correction offline
+      - name: Qualify exact three-file Family authority read-budget correction offline
         working-directory: private-hive
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 6552ca2021b0563a3d1bd8d87670ccac62c5e098
-          git diff --name-only 882fa761b761884cddc64628c6c299890a593609...HEAD | sort | diff -u <(printf '%s\n' 'cloudflare/functions/_lib/convergence-feedback-runtime.js' 'ops/queen/memory/convergence-feedback.test.mjs') -
+          test "$(git rev-parse HEAD)" = 5c5fa7d27173f2ea6f85489520d68917b7da53b3
+          git diff --name-only f0665b2bd0376019dad06437cdb6b14b25292bb3...HEAD | sort | diff -u <(printf '%s\n' 'cloudflare/functions/_lib/convergence-family-runtime.js' 'cloudflare/functions/tests/convergence-family-runtime.test.mjs' 'ops/queen/s14/f7-family-owner-relay.mjs') -
           test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
-          node --check cloudflare/functions/_lib/convergence-feedback-runtime.js
+          node --check cloudflare/functions/_lib/convergence-family-runtime.js
           if ! env -i PATH="$PATH" HOME="$HOME" node --test ops/queen/memory/convergence-feedback.test.mjs ops/queen/s14/tests/f7-family-owner-relay.test.mjs ops/queen/s12/tests/f7-family-orphan-recovery.test.mjs ops/queen/s12/tests/f7-family-transition.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s12/tests/f7-family-terminal-admission.test.mjs cloudflare/functions/tests/convergence-family-runtime.test.mjs > "$RUNNER_TEMP/f7-feedback-tests.log" 2>&1; then
             grep -E '^not ok [0-9]+ - |^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-feedback-tests.log" || true
             exit 1
