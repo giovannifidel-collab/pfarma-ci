@@ -262,3 +262,63 @@ jobs:
       - name: Cleanup
         if: always()
         run: rm -rf private-hive "$RUNNER_TEMP/f7-feedback-tests.log"
+
+  f7-original-provider-readback:
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 3
+    permissions: {contents: read}
+    env:
+      CF_DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_ALT: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+      CF_BILLING: ${{ secrets.CF_BILLING_READ_TOKEN }}
+    steps:
+      - name: Read existing account inference aggregates for original failed mission only
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os,json,urllib.request,urllib.error
+          tokens=[x for x in (os.getenv('CF_DEPLOY'),os.getenv('CF_ALT'),os.getenv('CF_BILLING')) if x]
+          def call(path,token,body=None):
+              request=urllib.request.Request('https://api.cloudflare.com/client/v4'+path,data=json.dumps(body).encode() if body else None,headers={'Authorization':'Bearer '+token,'Accept':'application/json','Content-Type':'application/json'})
+              try:
+                  with urllib.request.urlopen(request,timeout=15) as r:return r.status,json.load(r)
+              except urllib.error.HTTPError as e:return e.code,{}
+              except Exception:return 0,{}
+          found=set()
+          for token in tokens[:2]:
+              code,accounts=call('/accounts?per_page=100',token)
+              if code!=200 or accounts.get('success') is not True:continue
+              for account in accounts.get('result',[]):
+                  aid=account.get('id','')
+                  if len(aid)!=32:continue
+                  code,project=call('/accounts/'+aid+'/pages/projects/hive-alveare',token)
+                  if code==200 and project.get('success') is True and project.get('result',{}).get('name')=='hive-alveare':found.add(aid)
+              if found:break
+          print('F7_HISTORICAL_ACCOUNT_MATCHES='+str(len(found)))
+          if len(found)!=1:raise SystemExit(2)
+          aid=next(iter(found))
+          for label,start,end in [('ORIGINAL_WINDOW','2026-11-29T16:52:30Z','2026-11-29T16:52:40Z'),('CONTEXT_WINDOW','2026-11-29T16:52:00Z','2026-11-29T16:53:00Z')]:
+              for fields in ['count sum{totalNeurons}','sum{totalNeurons}']:
+                  query='query($tag:String!,$start:Time!,$end:Time!){viewer{accounts(filter:{accountTag:$tag}){aiInferenceAdaptiveGroups(limit:100,filter:{datetime_geq:$start,datetime_leq:$end}){'+fields+'}}}}'
+                  accepted=False
+                  for token in tokens:
+                      status,out=call('/graphql',token,{'query':query,'variables':{'tag':aid,'start':start,'end':end}})
+                      if status!=200 or out.get('errors'):continue
+                      accounts=((out.get('data') or {}).get('viewer') or {}).get('accounts') or []
+                      if len(accounts)!=1:continue
+                      groups=accounts[0].get('aiInferenceAdaptiveGroups')
+                      if not isinstance(groups,list):continue
+                      values=[(g.get('sum') or {}).get('totalNeurons') for g in groups]
+                      if any(not isinstance(v,(int,float)) or v<0 for v in values):continue
+                      counts=[g.get('count') for g in groups]
+                      print('F7_'+label+'_NEURONS='+str(round(sum(values),4)))
+                      print('F7_'+label+'_COUNT='+str(sum(counts) if all(isinstance(v,(int,float)) for v in counts) and 'count' in fields else 'UNAVAILABLE'))
+                      accepted=True
+                      break
+                  if accepted:break
+              else:print('F7_'+label+'_METRICS_UNAVAILABLE')
+          print('F7_AGGREGATES_ONLY_NOT_MISSION_ATTRIBUTION=TRUE')
+          print('F7_NO_INFERENCE_NO_WRITES=TRUE')
+          PY
