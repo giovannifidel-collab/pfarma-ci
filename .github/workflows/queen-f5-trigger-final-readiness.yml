@@ -16,8 +16,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = 6665b26f16cfc196be98d2c7cbee6bc5bc8f13cc
-          body='{"event_type":"queen-f5-readiness-check","client_payload":{"hive_sha":"6665b26f16cfc196be98d2c7cbee6bc5bc8f13cc","isolation_run_id":46203563609,"isolation_receipt_sha256":"b268fe0e4764fd96ad53df4d630c07fa2e355647617869a41c7fa6fcc655e1f3"}}'
+          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = 41c3cd88a0b7a95ec19314facf2fc509ebedbd79
+          body='{"event_type":"queen-f5-readiness-check","client_payload":{"hive_sha":"41c3cd88a0b7a95ec19314facf2fc509ebedbd79","isolation_run_id":46213464559,"isolation_receipt_sha256":"3d6100d0a569c586f6cb419af169b171d5e3a3d09ae8fcd8c2d2d1e9a3f899bc"}}'
           code="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/$GITHUB_REPOSITORY/dispatches" -d "$body")"
           test "$code" = 204
           echo F6_REFRESH_EXPIRED_READINESS_WITHOUT_OWNER_ACTIVATION=PASS
