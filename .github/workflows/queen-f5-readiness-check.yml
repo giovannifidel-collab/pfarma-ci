@@ -21,7 +21,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/pfarma-ci
-          ref: 11872c8bd19e60daf5072917a7c407b8d2ebc3bc
+          ref: a28fb8e5388ef7db19c2ad59abd1532c97bd5cfd
           persist-credentials: false
           path: relay-source
       - name: Verify exact relay and publication route boundaries
@@ -29,7 +29,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git -C private-hive rev-parse HEAD)" = cd55081075efdcefe0784b1cf77f362e385b3d93
-          test "$(git -C relay-source rev-parse HEAD)" = 11872c8bd19e60daf5072917a7c407b8d2ebc3bc
+          test "$(git -C relay-source rev-parse HEAD)" = a28fb8e5388ef7db19c2ad59abd1532c97bd5cfd
           jq -e '.status=="EVIDENCE_GATED" and .limits.no_auto_merge and .limits.no_auto_deploy' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           python3 - <<'PY'
           import yaml,subprocess
