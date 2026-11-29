@@ -52,6 +52,8 @@ jobs:
           set -euo pipefail
           if [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = convergence/owner-integrated-mandate-20261128 ]; then
             git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-convergence-field-isolated-ci.yml' '.github/workflows/queen-owner-seven-day-mandate-v1.yml') -
+          elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = fix/f6-free-subrequest-relay-20261129 ]; then
+            git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-f3-branch-isolation-check.yml' '.github/workflows/queen-f5-readiness-certification.yml' '.github/workflows/queen-owner-seven-day-mandate-v1.yml' '.github/workflows/queen-s1-event-ingress.yml') -
           elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = convergence/f5-final-evidence-relay-20261129 ]; then
             git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-f3-branch-isolation-check.yml' '.github/workflows/queen-f5-readiness-certification.yml' '.github/workflows/queen-owner-seven-day-mandate-v1.yml' '.github/workflows/queen-s1-event-ingress.yml') -
           elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = convergence/f5-readiness-relay-20261128 ]; then
@@ -280,7 +282,7 @@ jobs:
         if: inputs.approve_convergence_mandate == true
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 93e7fb7491780e9b4bb01995974ae643a4494414
+          ref: add79fd194381a2f81b6aca0c9f632c8e25098ef
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -291,7 +293,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git -C private-hive rev-parse HEAD)" = "$CONVERGENCE_HIVE_SHA"
-          test "$(git -C field-source rev-parse HEAD)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          test "$(git -C field-source rev-parse HEAD)" = add79fd194381a2f81b6aca0c9f632c8e25098ef
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
@@ -415,7 +417,7 @@ jobs:
           set -euo pipefail
           umask 077
           test "$(git -C private-hive rev-parse HEAD)" = "$CONVERGENCE_HIVE_SHA"
-          test "$(git -C field-source rev-parse HEAD)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          test "$(git -C field-source rev-parse HEAD)" = add79fd194381a2f81b6aca0c9f632c8e25098ef
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
