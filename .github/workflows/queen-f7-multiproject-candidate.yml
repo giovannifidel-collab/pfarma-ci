@@ -1,0 +1,77 @@
+name: Queen F7 multi-project qualification candidate
+on:
+  push:
+    branches: [verify/queen-f5-readiness-20261128]
+    paths: ['.github/workflows/queen-f7-multiproject-candidate.yml']
+permissions: {contents: read}
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    environment: pfarma-ci-trusted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 47d307f77236b924d3e750a479c90e6993c0dd01
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          path: private-hive
+      - name: Verify exact HIVE candidate and independent eligibility regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git -C private-hive rev-parse HEAD)" = 47d307f77236b924d3e750a479c90e6993c0dd01
+          node --test private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/family-cloud
+          ref: 0d2af1c152f094c9344f8f6cac00ee333c39e948
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          fetch-depth: 0
+          path: private-family
+      - name: Independently reproduce existing Family defect and verify existing PR only
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+        run: |
+          set -euo pipefail
+          base=f9edfc48dc48f76264d8c587aed765d950b18d81
+          candidate=0d2af1c152f094c9344f8f6cac00ee333c39e948
+          check() {
+            gh api repos/giovannifidel-collab/family-cloud/pulls/875 | jq -e '.state=="open" and .head.sha=="0d2af1c152f094c9344f8f6cac00ee333c39e948" and .base.sha=="f9edfc48dc48f76264d8c587aed765d950b18d81" and .base.ref=="agent/bootstrap-family-cloud"' >/dev/null
+            gh api repos/giovannifidel-collab/family-cloud/branches/main | jq -e '.commit.sha=="b4e796f0202fd1e6ae89029674d69210e9bbbc8d"' >/dev/null
+          }
+          check
+          test "$(git -C private-family rev-parse HEAD)" = "$candidate"
+          test "$(git -C private-family rev-parse "$base:vercel/rescue-store.js")" = 8d44c0fc4b51a484b9c48d44ad1308ca87eb9527
+          test "$(git -C private-family rev-parse "$candidate:vercel/rescue-store.js")" = e5a99872ca9e7de56848dff6a507602ceb7236aa
+          root="$RUNNER_TEMP/f7-family"
+          mkdir -p "$root"/{base,candidate}/{vercel,tests}
+          for lane in base candidate; do
+            git -C private-family show "${!lane}:vercel/rescue-store.js" > "$root/$lane/vercel/rescue-store.js"
+            git -C private-family show "$candidate:tests/vercel-rescue-bootstrap-observer.test.ts" > "$root/$lane/tests/vercel-rescue-bootstrap-observer.test.ts"
+          done
+          chmod -R a+rX "$root"
+          run_case() {
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 384m --cpus 1 --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=32m --mount "type=bind,source=$root/$1,target=/project,readonly" --workdir /project node:24-bookworm-slim node --test tests/vercel-rescue-bootstrap-observer.test.ts
+          }
+          set +e
+          run_case base > "$RUNNER_TEMP/f7-family-base.log" 2>&1
+          code=$?
+          set -e
+          test "$code" = 1
+          grep -Fq 'observer must stop scheduling DOM mutations' "$RUNNER_TEMP/f7-family-base.log"
+          grep -Fq '# fail 1' "$RUNNER_TEMP/f7-family-base.log"
+          run_case candidate > "$RUNNER_TEMP/f7-family-candidate.log" 2>&1
+          grep -Fq '# pass 1' "$RUNNER_TEMP/f7-family-candidate.log"
+          grep -Fq '# fail 0' "$RUNNER_TEMP/f7-family-candidate.log"
+          check
+          echo F7_EXISTING_FAMILY_PR_REGRESSION=PASS
+          echo F7_FAMILY_MODEL_CALLS=0
+          echo F7_FAMILY_PROJECT_WRITES=0
+          echo F7_LIVE_EXECUTOR_ENROLLMENT=NOT_CERTIFIED
+      - name: Remove private inputs
+        if: always()
+        run: rm -rf private-hive private-family "$RUNNER_TEMP/f7-family" "$RUNNER_TEMP/f7-family-base.log" "$RUNNER_TEMP/f7-family-candidate.log"
