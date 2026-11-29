@@ -11,7 +11,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   qualification:
-    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     environment: pfarma-ci-trusted
     timeout-minutes: 12
@@ -95,3 +95,32 @@ jobs:
       - name: Cleanup isolated sources
         if: always()
         run: rm -rf private-hive field-source family-source "$RUNNER_TEMP/f7-policy.log" "$RUNNER_TEMP/f7-family-install.log"
+
+  live-control-plane-readback:
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 3
+    permissions: {contents: read}
+    steps:
+      - name: Verify deployed F7 preflight and source alignment without activation
+        env:
+          GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = fe12ce95da12cceaac7ef31598345d4c7625b5ae
+          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d)" = fe12ce95da12cceaac7ef31598345d4c7625b5ae
+          out="$RUNNER_TEMP/f7-live-preflight.json"
+          code="$(curl -sS --max-time 45 --proto '=https' -o "$out" -w '%{http_code}' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=f7-preflight')"
+          echo "F7_LIVE_PREFLIGHT_HTTP=$code"
+          test "$code" = 200
+          jq -e '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha=="fe12ce95da12cceaac7ef31598345d4c7625b5ae" and .activation_ready==false and .permission_granted==false and .project_writes==false and .model_calls==0 and .paid_fallback==false and .gates.source_alignment==true and .gates.family_exact_source==true and .gates.existing_pr_preserved==true and .gates.reference_ci_verified==true and .gates.family_goal_valid==true' "$out" >/dev/null
+          jq -c '{gates: .gates, blockers: .blockers}' "$out"
+          echo F7_DEPLOYED_PREFLIGHT=VERIFIED_READ_ONLY
+      - name: Remove temporary response
+        if: always()
+        run: rm -f "$RUNNER_TEMP/f7-live-preflight.json"
