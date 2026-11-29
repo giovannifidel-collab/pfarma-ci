@@ -188,7 +188,7 @@ jobs:
           from pathlib import Path
           Path(os.environ['RUNNER_TEMP'],'s14-independent-free-quota.json').write_text(json.dumps({'used_neurons':float(metrics),'free_plan_verified':True,'workers_paid_absent':True,'account_verified':True,'analytics_verified':True,'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}))
           PY
-      - name: Verify existing protected model binding and inactive V2
+      - name: Verify existing protected model binding and unchanged signed V2
         shell: bash
         env:
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
@@ -198,7 +198,7 @@ jobs:
           test -s "$RUNNER_TEMP/s14-independent-free-quota.json"
           jq -e '.free_plan_verified==true and .workers_paid_absent==true and .used_neurons<=5000 and .account_verified==true and .analytics_verified==true' "$RUNNER_TEMP/s14-independent-free-quota.json" >/dev/null
           curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-s8-workers-ai' | jq -e '.ok==true and .binding_present==true and .model=="@cf/meta/llama-3.3-70b-instruct-fp8-fast" and .model_invoked==false and .paid_fallback==false and .general_routing==false' >/dev/null
-          curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .activation_ready==false and .status=="NOT_REGISTERED"' >/dev/null
+          curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .activation_ready==false and .status=="ACTIVE" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' >/dev/null
           echo F5_EXACT_MODEL_BINDING_AND_FREE_QUOTA_READONLY=PASS
       - name: Clean private material
         if: always()
