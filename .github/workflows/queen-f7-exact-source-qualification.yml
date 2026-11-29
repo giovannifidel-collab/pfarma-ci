@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: db0329522e6b6ac22a2f766e401f9b4f9b1e0872
+          ref: f53afb13c0a6a569b67b628d742357756db0f81c
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           fetch-depth: 0
@@ -47,7 +47,7 @@ jobs:
           test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = ca66675d9bb52c4e004f6226708d88071c5158a4
           test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
-          test "$(git -C private-hive rev-parse HEAD)" = db0329522e6b6ac22a2f766e401f9b4f9b1e0872
+          test "$(git -C private-hive rev-parse HEAD)" = f53afb13c0a6a569b67b628d742357756db0f81c
       - name: Test bounded qualification policy and exact source in networkless sandboxes
         shell: bash
         run: |
