@@ -161,3 +161,36 @@ jobs:
       - name: Cleanup
         if: always()
         run: rm -rf private-hive "$RUNNER_TEMP/f7-gateway-tests.log"
+
+  family-orphan-recovery:
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 998457f66c41ddef99a36d2b1e6a4b07ed2ae7eb
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          fetch-depth: 0
+          path: private-hive
+      - name: Verify exact recovery change and terminal accounting
+        working-directory: private-hive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 998457f66c41ddef99a36d2b1e6a4b07ed2ae7eb
+          git diff --name-only 634e84be4f9c4976e4f4e929fab01acaa72f6d90...HEAD | sort | diff -u <(printf '%s\n' 'cloudflare/functions/_lib/convergence-field-runtime.js' 'ops/queen/s12/f7-family-orphan-recovery.mjs' 'ops/queen/s12/tests/f7-family-orphan-recovery.test.mjs') -
+          node --check cloudflare/functions/_lib/convergence-field-runtime.js
+          if ! env -i PATH="$PATH" HOME="$HOME" node --test ops/queen/s12/tests/f7-family-orphan-recovery.test.mjs ops/queen/s12/tests/f7-family-transition.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s12/tests/f7-family-terminal-admission.test.mjs cloudflare/functions/tests/convergence-family-runtime.test.mjs > "$RUNNER_TEMP/f7-orphan-tests.log" 2>&1; then
+            grep -E '^not ok [0-9]+ - |^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-orphan-tests.log" || true
+            exit 1
+          fi
+          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-orphan-tests.log"
+          echo F7_ORPHAN_RECOVERY=PASS_NOT_LIVE_SETTLEMENT
+      - name: Cleanup
+        if: always()
+        run: rm -rf private-hive "$RUNNER_TEMP/f7-orphan-tests.log"
