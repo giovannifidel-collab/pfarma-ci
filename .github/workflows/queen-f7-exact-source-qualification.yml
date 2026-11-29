@@ -19,14 +19,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: be8dbe4b02c77b8ed8930a928d8bfaea8e90dd23
+          ref: f0f6c0ddc2b9b145161cfc413a81f32c7d9b1936
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-field
-          ref: fc600f904418f1e37ba36b9d76470edc0a366050
+          ref: 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -43,16 +43,16 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = fc600f904418f1e37ba36b9d76470edc0a366050
+          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
           test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
-          test "$(git -C private-hive rev-parse HEAD)" = be8dbe4b02c77b8ed8930a928d8bfaea8e90dd23
+          test "$(git -C private-hive rev-parse HEAD)" = f0f6c0ddc2b9b145161cfc413a81f32c7d9b1936
       - name: Test bounded qualification policy and exact source in networkless sandboxes
         shell: bash
         run: |
           set -euo pipefail
           test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
-          node --test private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs private-hive/ops/queen/s14/tests/f7-family-archive-slot.test.mjs > "$RUNNER_TEMP/f7-policy.log" 2>&1
+          node --test private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs private-hive/ops/queen/s14/tests/f7-family-archive-slot.test.mjs private-hive/ops/queen/cognitive/tests/f7-family-planning.test.mjs private-hive/ops/queen/cognitive/tests/portfolio-planner.test.mjs > "$RUNNER_TEMP/f7-policy.log" 2>&1
           grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log"
           node private-hive/ops/queen/s14/f7-source-qualification-runner.mjs "$GITHUB_WORKSPACE"
       - name: Recheck canonical refs and untouched PR875
@@ -61,7 +61,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = fc600f904418f1e37ba36b9d76470edc0a366050
+          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
           test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
           echo F7_EXACT_SOURCE_READONLY_QUALIFICATION_ONLY
