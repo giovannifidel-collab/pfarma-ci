@@ -124,3 +124,39 @@ jobs:
       - name: Remove temporary response
         if: always()
         run: rm -f "$RUNNER_TEMP/f7-live-preflight.json"
+
+  gateway-policy:
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 5
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 81588179ea68c361734634d53d278ba5c4aec037
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+          fetch-depth: 0
+          path: private-hive
+      - name: Verify exact eight-file transition scope and run inherited policy suite
+        working-directory: private-hive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 81588179ea68c361734634d53d278ba5c4aec037
+          git diff --name-only fe12ce95da12cceaac7ef31598345d4c7625b5ae...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-s12-owner-seven-day-source-ci.yml' 'cloudflare/functions/_lib/convergence-family-runtime.js' 'cloudflare/functions/_lib/f7-family-activation-preflight.js' 'cloudflare/functions/_lib/queen-runtime.js' 'cloudflare/functions/api/queen-owner-seven-day-mandate.js' 'ops/queen/cognitive/portfolio-planner.mjs' 'ops/queen/s12/f7-family-transition.mjs' 'ops/queen/s12/tests/f7-family-transition.test.mjs') -
+          echo F7_GATEWAY_EXACT_SCOPE=PASS
+          node --check cloudflare/functions/api/queen-owner-seven-day-mandate.js
+          node --check cloudflare/functions/_lib/f7-family-activation-preflight.js
+          node --check cloudflare/functions/_lib/queen-runtime.js
+          if ! env -i PATH="$PATH" HOME="$HOME" node --test ops/queen/s12/tests/f7-family-transition.test.mjs ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s12/tests/s12-github-oidc.test.mjs ops/queen/s12/tests/multiproject-qualification.test.mjs ops/queen/s12/tests/f7-family-terminal-admission.test.mjs ops/queen/s14/tests/f7-family-archive-slot.test.mjs ops/queen/s14/tests/f7-family-owner-relay.test.mjs ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs ops/queen/cognitive/tests/f7-family-planning.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs cloudflare/functions/tests/convergence-family-runtime.test.mjs > "$RUNNER_TEMP/f7-gateway-tests.log" 2>&1; then
+            grep -E '^not ok [0-9]+ - |^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-gateway-tests.log" || true
+            exit 1
+          fi
+          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-gateway-tests.log"
+          echo F7_GATEWAY_POLICY=PASS_NOT_LIVE_AUTHORITY
+      - name: Cleanup
+        if: always()
+        run: rm -rf private-hive "$RUNNER_TEMP/f7-gateway-tests.log"
