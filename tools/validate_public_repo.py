@@ -271,7 +271,7 @@ def _validate_audited_state(rel: PurePosixPath) -> bool:
         if set(payload) != top or payload.get("schema_version") != 1 or payload.get("authoritative_repo") != "giovannifidel-collab/gio-OS" or payload.get("project_slug") != "gio-os" or not re.fullmatch(r"[0-9a-f]{40}", str(payload.get("source_sha", ""))):
             raise SystemExit("Invalid exact gio-OS public envelope")
         physical = payload.get("physical_certification")
-        if not isinstance(physical, dict) or set(physical) != {"id", "weight", "completed", "state"}:
+        if not isinstance(physical, dict) or set(physical) != {"id", "weight", "completed", "state", "evidence"} or physical.get("evidence") != []:
             raise SystemExit("Unexpected physical certification fields")
     return True
 
