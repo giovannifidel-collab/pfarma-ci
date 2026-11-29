@@ -62,56 +62,20 @@ jobs:
           code=$?
           set -e
           echo "F7_BASE_EXIT=$code"
-          grep -E '^# (tests|pass|fail|cancelled|skipped) [0-9]+ 'observer must stop scheduling DOM mutations' "$RUNNER_TEMP/f7-family-base.log"
-          grep -Fq '# fail 1' "$RUNNER_TEMP/f7-family-base.log"
-          set +e\n          run_case candidate > "$RUNNER_TEMP/f7-family-candidate.log" 2>&1\n          code=$?\n          set -e\n          echo "F7_CANDIDATE_EXIT=$code"\n          grep -E '^# (tests|pass|fail) [0-9]+
-          grep -Fq '# pass 1' "$RUNNER_TEMP/f7-family-candidate.log"
-          grep -Fq '# fail 0' "$RUNNER_TEMP/f7-family-candidate.log"
-          check
-          echo F7_EXISTING_FAMILY_PR_REGRESSION=PASS
-          echo F7_FAMILY_MODEL_CALLS=0
-          echo F7_FAMILY_PROJECT_WRITES=0
-          echo F7_LIVE_EXECUTOR_ENROLLMENT=NOT_CERTIFIED
-      - name: Remove private inputs
-        if: always()
-        run: rm -rf private-hive private-family "$RUNNER_TEMP/f7-family" "$RUNNER_TEMP/f7-family-base.log" "$RUNNER_TEMP/f7-family-candidate.log"
- "$RUNNER_TEMP/f7-family-base.log" || true
+          grep -E '^# (tests|pass|fail|cancelled|skipped) [0-9]+$' "$RUNNER_TEMP/f7-family-base.log" || true
           for marker in 'observer must stop scheduling DOM mutations' 'ERR_ASSERTION' 'ERR_MODULE_NOT_FOUND' 'ERR_UNKNOWN_FILE_EXTENSION' 'SyntaxError' 'ReferenceError' 'EACCES' 'ENOENT' 'permission denied'; do
-            if grep -Fq "$marker" "$RUNNER_TEMP/f7-family-base.log"; then printf 'F7_BASE_MARKER=%s\n' "$marker"; fi
+            if grep -Fq "$marker" "$RUNNER_TEMP/f7-family-base.log"; then echo "F7_BASE_MARKER=$marker"; fi
           done
           test "$code" = 1
           grep -Fq 'observer must stop scheduling DOM mutations' "$RUNNER_TEMP/f7-family-base.log"
           grep -Fq '# fail 1' "$RUNNER_TEMP/f7-family-base.log"
+          set +e
           run_case candidate > "$RUNNER_TEMP/f7-family-candidate.log" 2>&1
-          grep -Fq '# pass 1' "$RUNNER_TEMP/f7-family-candidate.log"
-          grep -Fq '# fail 0' "$RUNNER_TEMP/f7-family-candidate.log"
-          check
-          echo F7_EXISTING_FAMILY_PR_REGRESSION=PASS
-          echo F7_FAMILY_MODEL_CALLS=0
-          echo F7_FAMILY_PROJECT_WRITES=0
-          echo F7_LIVE_EXECUTOR_ENROLLMENT=NOT_CERTIFIED
-      - name: Remove private inputs
-        if: always()
-        run: rm -rf private-hive private-family "$RUNNER_TEMP/f7-family" "$RUNNER_TEMP/f7-family-base.log" "$RUNNER_TEMP/f7-family-candidate.log"
- "$RUNNER_TEMP/f7-family-candidate.log" || true\n          test "$code" = 0
-          grep -Fq '# pass 1' "$RUNNER_TEMP/f7-family-candidate.log"
-          grep -Fq '# fail 0' "$RUNNER_TEMP/f7-family-candidate.log"
-          check
-          echo F7_EXISTING_FAMILY_PR_REGRESSION=PASS
-          echo F7_FAMILY_MODEL_CALLS=0
-          echo F7_FAMILY_PROJECT_WRITES=0
-          echo F7_LIVE_EXECUTOR_ENROLLMENT=NOT_CERTIFIED
-      - name: Remove private inputs
-        if: always()
-        run: rm -rf private-hive private-family "$RUNNER_TEMP/f7-family" "$RUNNER_TEMP/f7-family-base.log" "$RUNNER_TEMP/f7-family-candidate.log"
- "$RUNNER_TEMP/f7-family-base.log" || true
-          for marker in 'observer must stop scheduling DOM mutations' 'ERR_ASSERTION' 'ERR_MODULE_NOT_FOUND' 'ERR_UNKNOWN_FILE_EXTENSION' 'SyntaxError' 'ReferenceError' 'EACCES' 'ENOENT' 'permission denied'; do
-            if grep -Fq "$marker" "$RUNNER_TEMP/f7-family-base.log"; then printf 'F7_BASE_MARKER=%s\n' "$marker"; fi
-          done
-          test "$code" = 1
-          grep -Fq 'observer must stop scheduling DOM mutations' "$RUNNER_TEMP/f7-family-base.log"
-          grep -Fq '# fail 1' "$RUNNER_TEMP/f7-family-base.log"
-          run_case candidate > "$RUNNER_TEMP/f7-family-candidate.log" 2>&1
+          code=$?
+          set -e
+          echo "F7_CANDIDATE_EXIT=$code"
+          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-family-candidate.log" || true
+          test "$code" = 0
           grep -Fq '# pass 1' "$RUNNER_TEMP/f7-family-candidate.log"
           grep -Fq '# fail 0' "$RUNNER_TEMP/f7-family-candidate.log"
           check
