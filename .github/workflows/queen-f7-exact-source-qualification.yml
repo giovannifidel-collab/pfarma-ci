@@ -19,14 +19,14 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 5cd02b815e2cff308c06ae06bf4311e313eb4cb5
+          ref: db0329522e6b6ac22a2f766e401f9b4f9b1e0872
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
+          ref: ca66675d9bb52c4e004f6226708d88071c5158a4
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -43,10 +43,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
+          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = ca66675d9bb52c4e004f6226708d88071c5158a4
           test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
-          test "$(git -C private-hive rev-parse HEAD)" = 5cd02b815e2cff308c06ae06bf4311e313eb4cb5
+          test "$(git -C private-hive rev-parse HEAD)" = db0329522e6b6ac22a2f766e401f9b4f9b1e0872
       - name: Test bounded qualification policy and exact source in networkless sandboxes
         shell: bash
         run: |
@@ -54,6 +54,14 @@ jobs:
           test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
           git -C private-hive diff --name-only 41c3cd88a0b7a95ec19314facf2fc509ebedbd79...HEAD | sort > "$RUNNER_TEMP/f7-changed-paths"
           test "$(wc -l < "$RUNNER_TEMP/f7-changed-paths")" = 25
+          python3 - <<'PY'
+          import pathlib,re
+          wf=pathlib.Path("private-hive/.github/workflows/queen-s12-owner-seven-day-source-ci.yml").read_text()
+          line=next(x for x in wf.splitlines() if "f7-family-activation-preflight.js" in x and "git diff --name-only" in x)
+          expected=[x for x in re.findall(r"'([^']+)'",line) if x != r"%s\n"]
+          actual=pathlib.Path(__import__("os").environ["RUNNER_TEMP"],"f7-changed-paths").read_text().splitlines()
+          assert expected==actual, "exact F7 scope mismatch"
+          PY
           echo F7_EXACT_SOURCE_SCOPE_COUNT=25
           node --test private-hive/ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs private-hive/ops/queen/s12/tests/s12-github-oidc.test.mjs private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs private-hive/ops/queen/s14/tests/f7-family-archive-slot.test.mjs private-hive/ops/queen/cognitive/tests/f7-family-planning.test.mjs private-hive/ops/queen/cognitive/tests/portfolio-planner.test.mjs private-hive/ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs private-hive/cloudflare/functions/tests/convergence-family-runtime.test.mjs private-hive/ops/queen/s12/tests/f7-family-terminal-admission.test.mjs private-hive/ops/queen/s14/tests/f7-family-owner-relay.test.mjs > "$RUNNER_TEMP/f7-policy.log" 2>&1
           grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log"
@@ -76,7 +84,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
+          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = ca66675d9bb52c4e004f6226708d88071c5158a4
           test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
           echo F7_EXACT_SOURCE_READONLY_QUALIFICATION_ONLY
