@@ -64,7 +64,10 @@ jobs:
           assert expected==actual, "exact F7 scope mismatch"
           PY
           echo F7_EXACT_SOURCE_SCOPE_COUNT=25
-          node --test private-hive/ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs private-hive/ops/queen/s12/tests/s12-github-oidc.test.mjs private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs private-hive/ops/queen/s14/tests/f7-family-archive-slot.test.mjs private-hive/ops/queen/cognitive/tests/f7-family-planning.test.mjs private-hive/ops/queen/cognitive/tests/portfolio-planner.test.mjs private-hive/ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs private-hive/cloudflare/functions/tests/convergence-family-runtime.test.mjs private-hive/ops/queen/s12/tests/f7-family-terminal-admission.test.mjs private-hive/ops/queen/s14/tests/f7-family-owner-relay.test.mjs > "$RUNNER_TEMP/f7-policy.log" 2>&1
+          if ! (cd private-hive && node --test ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s12/tests/s12-github-oidc.test.mjs ops/queen/s12/tests/multiproject-qualification.test.mjs ops/queen/s14/tests/f7-family-archive-slot.test.mjs ops/queen/cognitive/tests/f7-family-planning.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs cloudflare/functions/tests/convergence-family-runtime.test.mjs ops/queen/s12/tests/f7-family-terminal-admission.test.mjs ops/queen/s14/tests/f7-family-owner-relay.test.mjs) > "$RUNNER_TEMP/f7-policy.log" 2>&1; then
+            grep -E '^not ok [0-9]+ - |^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log" || true
+            exit 1
+          fi
           grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log"
           node private-hive/ops/queen/s14/f7-source-qualification-runner.mjs "$GITHUB_WORKSPACE"
       - name: Install Family test dependencies without lifecycle scripts
