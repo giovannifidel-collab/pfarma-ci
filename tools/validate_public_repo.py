@@ -221,13 +221,18 @@ def _validate_audited_state(rel: PurePosixPath) -> bool:
         top = {"schema_version", "generated_at", "state_fingerprint", "policy", "privacy", "cadence_minutes", "coverage", "projects"}
         names = {"hive", "giochem", "pfarma", "gio-os", "family-cloud", "project-giovanni-training", "save-the-world", "razzo", "fondi-engine", "hive-field"}
         projects = payload.get("projects")
-        if set(payload) != top or payload.get("schema_version") != 1 or payload.get("policy") != "authoritative-source-first" or not re.fullmatch(r"[0-9a-f]{64}", str(payload.get("state_fingerprint", ""))) or not isinstance(projects, dict) or set(projects) != names:
+        if set(payload) != top or payload.get("schema_version") != 1 or payload.get("policy") != "authoritative-source-first" or not re.fullmatch(r"[0-9a-f]{64}", str(payload.get("state_fingerprint", ""))) or not isinstance(projects, dict) or set(projects) not in (names, names - {"hive-field"}):
             raise SystemExit("Invalid exact World public envelope")
         allowed_source = {"kind", "repo", "ref", "available", "sha", "observed_at", "version", "progress", "provenance"}
-        allowed_runtime = {"url", "role", "reachable", "http_status", "latency_ms", "summary", "observed_at", "kind", "status", "target"}
+        allowed_runtime = {"url", "role", "reachable", "http_status", "latency_ms", "summary", "observed_at", "kind", "status", "target", "error"}
         for p in projects.values():
             if not isinstance(p, dict) or set(p) != {"source", "runtime", "sync_depth"} or not isinstance(p["source"], dict) or not set(p["source"]) <= allowed_source or not isinstance(p["runtime"], list):
                 raise SystemExit("Unexpected World project state fields")
+            progress = p["source"].get("progress")
+            if progress is not None and (not isinstance(progress, dict) or not set(progress) <= {"phase", "overall_percent", "software_implementation_percent", "release_eligible"}):
+                raise SystemExit("Unexpected World progress fields")
+            if p["source"].get("sha") is not None and not re.fullmatch(r"[0-9a-f]{40}", str(p["source"]["sha"])):
+                raise SystemExit("Invalid World source SHA")
             for r in p["runtime"]:
                 if not isinstance(r, dict) or not set(r) <= allowed_runtime:
                     raise SystemExit("Unexpected World runtime fields")
