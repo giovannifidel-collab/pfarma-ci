@@ -52,7 +52,7 @@ jobs:
           test ! -e relay-source/.github/workflows/queen-execution-bridge-install.yml
           grep -Fq 'DENIED_LEGACY_MUTATION_PATH_REQUIRES_CERTIFIED_DRAFT_ADAPTER' relay-source/.github/workflows/hive-field-execution-dispatch.yml
           test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = "$EXPECTED_HIVE"
-          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = add79fd194381a2f81b6aca0c9f632c8e25098ef
           policy="$(GH_TOKEN="$SOURCE_TOKEN" gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s12/convergence-owner-mandate.mjs?ref=$EXPECTED_HIVE" --jq .sha)"
           [[ "$policy" =~ ^[a-f0-9]{40}$ ]]
           echo "EXPECTED_POLICY_BLOB=$policy" >> "$GITHUB_ENV"
@@ -72,7 +72,7 @@ jobs:
           assert len(matches)==1
           r=json.loads(matches[0]);digest=r.pop('receipt_sha256')
           assert digest==os.environ['ISOLATION_DIGEST']==hashlib.sha256(json.dumps(r,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
-          assert r['hive_sha']==os.environ['EXPECTED_HIVE'] and r['source_sha']=='93e7fb7491780e9b4bb01995974ae643a4494414' and r['review_base_sha']=='a3396e4a0a54f677016df44bfe821cfdf9e154b0'
+          assert r['hive_sha']==os.environ['EXPECTED_HIVE'] and r['source_sha']=='add79fd194381a2f81b6aca0c9f632c8e25098ef' and r['review_base_sha']=='3fcee052940a4a6efd6b5909cd1aef8048673e59'
           assert r['preview_builds_started']==r['candidate_workflows_started']==0 and r['no_other_deployment_hooks'] is True
           assert r['relay_sha']==json.loads((p/'f5-isolation-run.json').read_text())['head_sha']
           print('F5_EXACT_INDEPENDENT_ISOLATION=PASS')
@@ -114,7 +114,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-field
-          ref: 93e7fb7491780e9b4bb01995974ae643a4494414
+          ref: add79fd194381a2f81b6aca0c9f632c8e25098ef
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: field-source
@@ -122,9 +122,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C field-source rev-parse HEAD)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          test "$(git -C field-source rev-parse HEAD)" = add79fd194381a2f81b6aca0c9f632c8e25098ef
           node private-hive/ops/queen/s14/s14-sandbox-runner.mjs convergence-field-source "$GITHUB_WORKSPACE"
-          jq -e '.receipt.source_sha=="93e7fb7491780e9b4bb01995974ae643a4494414" and .receipt.source_blob=="2044ec543542cb82a50de657701376810ba509dc" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
+          jq -e '.receipt.source_sha=="add79fd194381a2f81b6aca0c9f632c8e25098ef" and .receipt.source_blob=="35f0d331d28157e9a848523575a318aacbebf56e" and .receipt.baseline_expected_failures==2 and .receipt.regression_tests==1 and .receipt.holdout_tests==4 and .receipt.model_calls==0 and .receipt.project_writes==false' "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" >/dev/null
           node --input-type=module <<'JS'
           import fs from 'node:fs';
           import path from 'node:path';
@@ -362,7 +362,7 @@ jobs:
           set -euo pipefail
           test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = "$EXPECTED_HIVE"
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = "$EXPECTED_HIVE"
-          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 93e7fb7491780e9b4bb01995974ae643a4494414
+          test "$(GH_TOKEN="$SOURCE_TOKEN" gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = add79fd194381a2f81b6aca0c9f632c8e25098ef
           python3 - <<'PY'
           import os,json,pathlib,datetime,hashlib,re,math
           p=pathlib.Path(os.environ['RUNNER_TEMP'])
@@ -376,10 +376,10 @@ jobs:
           q=json.loads((p/'s14-independent-free-quota.json').read_text())
           m=json.loads((p/'f5-model-receipt.json').read_text())
           now=datetime.datetime.now(datetime.timezone.utc).isoformat()
-          assert source['source_sha']=='93e7fb7491780e9b4bb01995974ae643a4494414' and source['source_blob']=='2044ec543542cb82a50de657701376810ba509dc'
+          assert source['source_sha']=='add79fd194381a2f81b6aca0c9f632c8e25098ef' and source['source_blob']=='35f0d331d28157e9a848523575a318aacbebf56e'
           assert q['free_plan_verified'] and q['workers_paid_absent'] and q['account_verified'] and q['analytics_verified'] and 0<=q['used_neurons']<=5000
           assert 0<=(datetime.datetime.fromisoformat(m['model_observed_at'])-datetime.datetime.fromisoformat(q['observed_at'])).total_seconds()<=120
-          r={'schema':'queen.convergence.activation-readiness.v1','status':'INDEPENDENT_READINESS_VERIFIED','hive_sha':os.environ['EXPECTED_HIVE'],'policy_blob':os.environ['EXPECTED_POLICY_BLOB'],'field_sha':source['source_sha'],'field_blob':source['source_blob'],'review_base_sha':'a3396e4a0a54f677016df44bfe821cfdf9e154b0','model':'@cf/meta/llama-3.3-70b-instruct-fp8-fast','isolation_receipt_sha256':os.environ['ISOLATION_DIGEST'],'observed_at':now,'quota_observed_at':q['observed_at'],'model_observed_at':m['model_observed_at'],'regression_tests':tests['tests'],'regression_failures':tests['fail'],'functional_tests':source['holdout_tests'],'synthetic_model_tests':synthetic['pass'],'model_calls':1,'model_response_sha256':m['response_sha256'],'free_plan_verified':True,'workers_paid_absent':True,'used_neurons':math.ceil(q['used_neurons']),'whole_project_build':True,'production_deployment_verified':True,'rollback_available':True,'runtime_auth_verified':True,'legacy_writer_retired':True,'no_project_writes':True,'paid_fallback':False,'owner_activated':False,'independent_run_id':int(os.environ['GITHUB_RUN_ID']),'relay_sha':os.environ['GITHUB_SHA']}
+          r={'schema':'queen.convergence.activation-readiness.v1','status':'INDEPENDENT_READINESS_VERIFIED','hive_sha':os.environ['EXPECTED_HIVE'],'policy_blob':os.environ['EXPECTED_POLICY_BLOB'],'field_sha':source['source_sha'],'field_blob':source['source_blob'],'review_base_sha':'3fcee052940a4a6efd6b5909cd1aef8048673e59','model':'@cf/meta/llama-3.3-70b-instruct-fp8-fast','isolation_receipt_sha256':os.environ['ISOLATION_DIGEST'],'observed_at':now,'quota_observed_at':q['observed_at'],'model_observed_at':m['model_observed_at'],'regression_tests':tests['tests'],'regression_failures':tests['fail'],'functional_tests':source['holdout_tests'],'synthetic_model_tests':synthetic['pass'],'model_calls':1,'model_response_sha256':m['response_sha256'],'free_plan_verified':True,'workers_paid_absent':True,'used_neurons':math.ceil(q['used_neurons']),'whole_project_build':True,'production_deployment_verified':True,'rollback_available':True,'runtime_auth_verified':True,'legacy_writer_retired':True,'no_project_writes':True,'paid_fallback':False,'owner_activated':False,'independent_run_id':int(os.environ['GITHUB_RUN_ID']),'relay_sha':os.environ['GITHUB_SHA']}
           r['receipt_sha256']=hashlib.sha256(json.dumps(r,sort_keys=True,separators=(',',':'),ensure_ascii=False).encode()).hexdigest()
           print('F5_VERIFIED_READINESS_RECEIPT='+json.dumps(r,sort_keys=True,separators=(',',':')))
           PY
