@@ -198,7 +198,7 @@ jobs:
           test -s "$RUNNER_TEMP/s14-independent-free-quota.json"
           jq -e '.free_plan_verified==true and .workers_paid_absent==true and .used_neurons<=5000 and .account_verified==true and .analytics_verified==true' "$RUNNER_TEMP/s14-independent-free-quota.json" >/dev/null
           curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-s8-workers-ai' | jq -e '.ok==true and .binding_present==true and .model=="@cf/meta/llama-3.3-70b-instruct-fp8-fast" and .model_invoked==false and .paid_fallback==false and .general_routing==false' >/dev/null
-          curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .activation_ready==false and .status=="ACTIVE" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' >/dev/null
+          curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .activation_ready==false and .status=="REGISTERED_REQUIRES_FRESH_SOURCE_CHECK" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' >/dev/null
           echo F5_EXACT_MODEL_BINDING_AND_FREE_QUOTA_READONLY=PASS
       - name: Clean private material
         if: always()
