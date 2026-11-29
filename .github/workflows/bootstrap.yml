@@ -29,6 +29,9 @@ jobs:
       - name: Reject unexpected public files before any other work
         run: python tools/validate_public_repo.py
 
+      - name: Prove strict admission and rejection of unknown files and state
+        run: python -B tools/test_validate_public_repo.py
+
       - name: Install pinned authenticated-encryption dependency
         run: python -m pip install --disable-pip-version-check 'cryptography==46.0.4'
 
