@@ -97,7 +97,7 @@ jobs:
         run: rm -rf private-hive field-source family-source "$RUNNER_TEMP/f7-policy.log" "$RUNNER_TEMP/f7-family-install.log"
 
   live-control-plane-readback:
-    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129' && github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
     environment: pfarma-ci-trusted
     timeout-minutes: 3
@@ -194,3 +194,37 @@ jobs:
       - name: Cleanup
         if: always()
         run: rm -rf private-hive "$RUNNER_TEMP/f7-orphan-tests.log"
+
+  family-orphan-live-readback:
+    if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
+    runs-on: ubuntu-24.04
+    environment: pfarma-ci-trusted
+    timeout-minutes: 3
+    permissions: {contents: read}
+    steps:
+      - name: Exercise existing authenticated S1 recovery once; no dispatch or model call
+        env:
+          GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+          HIVE_RUNTIME_BEARER_TOKEN: ${{ secrets.HIVE_RUNTIME_BEARER_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = 2bebd6b924e50f83c91d15d122e887d40853c6ce
+          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d)" = 2bebd6b924e50f83c91d15d122e887d40853c6ce
+          gh api repos/giovannifidel-collab/pfarma-ci/actions/runs/46286404671 --jq '[.status,.conclusion,.run_attempt]|@tsv' | grep -qx $'completed\tfailure\t1'
+          test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
+          out="$RUNNER_TEMP/f7-orphan-live.json"
+          body='{"action":"queen.cognitive_cycle","correlation_id":"f7-terminal-recovery-46286404671","data":{"kind":"queen.f7.terminal_recovery_check"}}'
+          code="$(curl -sS --max-time 60 --proto '=https' -o "$out" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$body")"
+          echo "F7_RECOVERY_HTTP=$code"
+          test "$code" = 200
+          jq -c '{ok, recovery_status:(.convergence_recovery.status // "MISSING"), event_id:(.convergence_recovery.event_id // null), recovery_model_calls:(.convergence_recovery.model_calls // null)}' "$out"
+          jq -e '.ok==true and .convergence_recovery.model_calls==0 and (.convergence_recovery.status=="FAMILY_ORPHAN_UNCERTAIN" or .convergence_recovery.status=="FAMILY_TERMINAL_EVENT_RECOVERED" or .convergence_recovery.status=="NO_PENDING")' "$out" >/dev/null
+          echo F7_RECOVERY_LIVE_READBACK=PASS
+      - name: Remove temporary private response
+        if: always()
+        run: rm -f "$RUNNER_TEMP/f7-orphan-live.json"
