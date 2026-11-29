@@ -55,7 +55,7 @@ jobs:
           done
           chmod -R a+rX "$root"
           run_case() {
-            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 384m --cpus 1 --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=32m --mount "type=bind,source=$root/$1,target=/project,readonly" --workdir /project node:24-bookworm-slim node --test tests/vercel-rescue-bootstrap-observer.test.ts
+            docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 90 --memory 384m --cpus 1 --user 65534:65534 --tmpfs /tmp:rw,nosuid,nodev,mode=1777,size=32m --mount "type=bind,source=$root/$1,target=/project,readonly" --workdir /project node:24-bookworm-slim node --test --test-reporter=tap tests/vercel-rescue-bootstrap-observer.test.ts
           }
           set +e
           run_case base > "$RUNNER_TEMP/f7-family-base.log" 2>&1
