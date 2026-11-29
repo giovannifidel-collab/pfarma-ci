@@ -225,9 +225,35 @@ def _validate_audited_state(rel: PurePosixPath) -> bool:
             raise SystemExit("Invalid exact World public envelope")
         allowed_source = {"kind", "repo", "ref", "available", "sha", "observed_at", "version", "progress", "provenance"}
         allowed_runtime = {"url", "role", "reachable", "http_status", "latency_ms", "summary", "observed_at", "kind", "status", "target", "error"}
-        for p in projects.values():
+        repo_refs = {
+            "hive": ("hive-alveare", "main"), "giochem": ("giochem", "main"),
+            "pfarma": ("pfarma-cloud", "main"), "gio-os": ("gio-OS", "main"),
+            "family-cloud": ("family-cloud", "agent/bootstrap-family-cloud"),
+            "project-giovanni-training": ("project-giovanni", "main"),
+            "razzo": ("pfarma-ci", "main"), "hive-field": ("hive-field", "main"),
+        }
+        runtime_urls = {
+            "hive": {"https://hive-alveare.pages.dev"},
+            "giochem": {"https://giochem-cloud.project-giovanni.workers.dev/api/health"},
+            "pfarma": {"https://pfarma-cloud.vercel.app"},
+            "family-cloud": {"https://family-cloud-seven.vercel.app"},
+            "project-giovanni-training": {"https://project-giovanni.vercel.app", "https://project-giovanni.project-giovanni.workers.dev"},
+            "hive-field": {"https://hive-field-v8.vercel.app/"},
+        }
+        coverage = payload.get("coverage")
+        if not isinstance(coverage, dict) or set(coverage) != {"source_backed_projects", "source_available", "runtime_checks", "runtimes_reachable"} or any(type(v) is not int or not 0 <= v <= 100 for v in coverage.values()):
+            raise SystemExit("Unexpected World coverage")
+        if payload.get("privacy") != "sanitized allowlist; gio-OS private source never materialized in global HIVE sync; no credentials or user data published":
+            raise SystemExit("Unexpected World privacy declaration")
+        for slug, p in projects.items():
             if not isinstance(p, dict) or set(p) != {"source", "runtime", "sync_depth"} or not isinstance(p["source"], dict) or not set(p["source"]) <= allowed_source or not isinstance(p["runtime"], list):
                 raise SystemExit("Unexpected World project state fields")
+            expected = repo_refs.get(slug)
+            if expected:
+                if p["source"].get("repo") != "giovannifidel-collab/" + expected[0] or p["source"].get("ref") != expected[1]:
+                    raise SystemExit("Unexpected World source identity")
+            elif "repo" in p["source"] or "ref" in p["source"]:
+                raise SystemExit("Unexpected strategic source identity")
             progress = p["source"].get("progress")
             if progress is not None and (not isinstance(progress, dict) or not set(progress) <= {"phase", "overall_percent", "software_implementation_percent", "release_eligible"}):
                 raise SystemExit("Unexpected World progress fields")
@@ -238,11 +264,11 @@ def _validate_audited_state(rel: PurePosixPath) -> bool:
                     raise SystemExit("Unexpected World runtime fields")
                 if r.get("summary") is not None and (not isinstance(r["summary"], dict) or not set(r["summary"]) <= {"status", "version"}):
                     raise SystemExit("Unexpected World runtime summary")
-                if "url" in r and (not isinstance(r["url"], str) or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._/-]*)?", r["url"])):
+                if "url" in r and (not isinstance(r["url"], str) or r["url"] not in runtime_urls.get(slug, set())):
                     raise SystemExit("Unexpected World runtime URL")
     else:
         top = {"schema_version", "project_slug", "authoritative_repo", "source_sha", "source_commit_message", "target", "phase", "overall_percent", "software_implementation_percent", "release_eligible", "remaining_to_stable", "physical_certification", "provenance"}
-        if set(payload) != top or payload.get("project_slug") != "gio-os" or not re.fullmatch(r"[0-9a-f]{40}", str(payload.get("source_sha", ""))):
+        if set(payload) != top or payload.get("schema_version") != 1 or payload.get("authoritative_repo") != "giovannifidel-collab/gio-OS" or payload.get("project_slug") != "gio-os" or not re.fullmatch(r"[0-9a-f]{40}", str(payload.get("source_sha", ""))):
             raise SystemExit("Invalid exact gio-OS public envelope")
         physical = payload.get("physical_certification")
         if not isinstance(physical, dict) or set(physical) != {"id", "weight", "completed", "state"}:
