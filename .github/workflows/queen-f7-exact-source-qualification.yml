@@ -112,14 +112,14 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = fe12ce95da12cceaac7ef31598345d4c7625b5ae
-          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d)" = fe12ce95da12cceaac7ef31598345d4c7625b5ae
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = d50a25a3b9335111168d1f6a354807b8b6760567
+          test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d)" = d50a25a3b9335111168d1f6a354807b8b6760567
           out="$RUNNER_TEMP/f7-live-preflight.json"
           code="$(curl -sS --max-time 45 --proto '=https' -o "$out" -w '%{http_code}' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=f7-preflight')"
           echo "F7_LIVE_PREFLIGHT_HTTP=$code"
           test "$code" = 200
-          jq -e '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha=="fe12ce95da12cceaac7ef31598345d4c7625b5ae" and .activation_ready==false and .permission_granted==false and .project_writes==false and .model_calls==0 and .paid_fallback==false and .gates.source_alignment==true and .gates.family_exact_source==true and .gates.existing_pr_preserved==true and .gates.reference_ci_verified==true and .gates.family_goal_valid==true' "$out" >/dev/null
-          jq -c '{gates: .gates, blockers: .blockers}' "$out"
+          jq -e '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha=="d50a25a3b9335111168d1f6a354807b8b6760567" and .activation_ready==false and .sandbox_transition_ready==true and (.sandbox_readiness_sha256|test("^[a-f0-9]{64}$")) and .publication_authorized==false and .permission_granted==false and .project_writes==false and .model_calls==0 and .paid_fallback==false and .gates.source_alignment==true and .gates.family_exact_source==true and .gates.existing_pr_preserved==true and .gates.reference_ci_verified==true and .gates.family_goal_valid==true' "$out" >/dev/null
+          jq -c '{sandbox_transition_ready, publication_authorized, gates: .gates, blockers: .blockers}' "$out"
           echo F7_DEPLOYED_PREFLIGHT=VERIFIED_READ_ONLY
       - name: Remove temporary response
         if: always()
