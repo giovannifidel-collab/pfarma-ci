@@ -280,12 +280,23 @@ jobs:
                 test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
                 umask 077
                 BODY="$(jq -cn --arg a "$ACTION" --arg c "$CORRELATION" --argjson d "$DATA" --argjson run "$GITHUB_RUN_ID" '{action:$a,correlation_id:$c,data:$d,relay_run_id:$run}')"
-                CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/queen-private-draft-receipt.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
-                test "$CODE" = 200
-                jq -e --arg a "$ACTION" '.ok==true and .action==$a and .kind=="queen.convergence.review.publish" and .production_release==false and .model_calls==0 and (.receipt_id!=null)' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
                 if [ "$ACTION" = fabric.execute ]; then
-                  jq -e '.publication_stage=="PR_CREATED_UNVERIFIED" and .private_pr_created==false and .project_writes==true' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
+                  RECEIPT_ID=''
+                  for PHASE in prepare ref pr; do
+                    case "$PHASE" in prepare) EXPECTED_STAGE=COMMIT_PREPARED ;; ref) EXPECTED_STAGE=BRANCH_CREATED ;; pr) EXPECTED_STAGE=PR_CREATED_UNVERIFIED ;; esac
+                    PHASE_BODY="$(jq -ce --arg phase "$PHASE" '.+{publication_phase:$phase}' <<<"$BODY")"
+                    CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/queen-private-draft-receipt.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$PHASE_BODY")"
+                    test "$CODE" = 200 || { echo "S1_DRAFT_PHASE_HTTP=$PHASE:$CODE"; exit 35; }
+                    jq -e --arg stage "$EXPECTED_STAGE" '.ok==true and .action=="fabric.execute" and .kind=="queen.convergence.review.publish" and .publication_stage==$stage and .private_pr_created==false and .production_release==false and .model_calls==0 and .project_writes==true and (.receipt_id|test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
+                    ID="$(jq -r .receipt_id "$RUNNER_TEMP/queen-private-draft-receipt.json")"
+                    test -z "$RECEIPT_ID" || test "$RECEIPT_ID" = "$ID"
+                    RECEIPT_ID="$ID"
+                    echo "S1_DRAFT_PHASE=$PHASE:PASS"
+                  done
                 else
+                  CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/queen-private-draft-receipt.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
+                  test "$CODE" = 200
+                  jq -e '.ok==true and .action=="verification.execute" and .kind=="queen.convergence.review.publish" and .production_release==false and .model_calls==0 and (.receipt_id!=null)' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
                   jq -e '.school_training==false and ((.terminal_status=="VERIFIED" and .private_pr_created==true and .execution_verified==true and .project_writes==true) or (.terminal_status=="UNCERTAIN" and .private_pr_created==false and .execution_verified==false))' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
                   echo "review_terminal=true" >> "$GITHUB_OUTPUT"
                   echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
