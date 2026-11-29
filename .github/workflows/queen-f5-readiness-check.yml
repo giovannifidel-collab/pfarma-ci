@@ -1,4 +1,4 @@
-name: Queen F5 exact readiness candidate verification
+name: Queen F6 free subrequest candidate verification
 on:
   push:
     branches: [verify/queen-f5-readiness-20261128]
@@ -14,22 +14,22 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: acf8b9ffc26d92da3463ec0030a4edc74653a5b8
+          ref: 40d76b0a996c75667119d24ee4d2a66ca7fd90ae
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/pfarma-ci
-          ref: 28f97c2fcbccc779e462ee4fd524d9cc330cb977
+          ref: 50e6eb025fe20d334f36cc6e8519343f89d31a41
           persist-credentials: false
           path: relay-source
       - name: Verify exact relay and publication route boundaries
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C private-hive rev-parse HEAD)" = acf8b9ffc26d92da3463ec0030a4edc74653a5b8
-          test "$(git -C relay-source rev-parse HEAD)" = 28f97c2fcbccc779e462ee4fd524d9cc330cb977
+          test "$(git -C private-hive rev-parse HEAD)" = 40d76b0a996c75667119d24ee4d2a66ca7fd90ae
+          test "$(git -C relay-source rev-parse HEAD)" = 50e6eb025fe20d334f36cc6e8519343f89d31a41
           jq -e '.status=="EVIDENCE_GATED" and .limits.no_auto_merge and .limits.no_auto_deploy' private-hive/ops/queen/s12/FINAL_AUTONOMY_ACTIVATION.v1.json >/dev/null
           python3 - <<'PY'
           import yaml,subprocess
