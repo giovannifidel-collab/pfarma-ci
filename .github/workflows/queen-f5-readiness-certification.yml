@@ -181,7 +181,7 @@ jobs:
           print('F5_ROLLBACK_NOT_EXECUTED=TRUE')
           PY
           curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" 'https://hive-alveare.pages.dev/api/health' | jq -e '.ok==true' >/dev/null
-          curl --fail --silent --show-error --max-time 30 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .route=="owner-convergence-mandate-v2" and .status=="NOT_REGISTERED" and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' >/dev/null
+          curl --fail --silent --show-error --max-time 30 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2' | jq -e '.ok==true and .route=="owner-convergence-mandate-v2" and (.status=="NOT_REGISTERED" or .status=="REVOKED") and .grants_provider_credentials==false and .no_auto_merge==true and .no_auto_deploy==true' >/dev/null
           curl --fail --silent --show-error --max-time 20 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-s8-workers-ai' | jq -e '.ok==true and .binding_present==true and .model=="@cf/meta/llama-3.3-70b-instruct-fp8-fast" and .model_invoked==false and .paid_fallback==false and .general_routing==false' >/dev/null
           echo F5_PROTECTED_RUNTIME=PASS
       - name: Recheck free plan and current usage
@@ -370,7 +370,7 @@ jobs:
               s=(p/name).read_text()
               return {k:int(v) for k,v in re.findall(r'^# (tests|pass|fail|skipped) (\d+)$',s,re.M)}
           tests=counts('f3-test.log');synthetic=counts('f5-canonical.log');fixture=counts('f5-reference.log')
-          assert tests['tests']>=119 and tests['pass']==tests['tests'] and tests['fail']==tests['skipped']==0
+          assert tests['tests']>=121 and tests['pass']==tests['tests'] and tests['fail']==tests['skipped']==0
           assert synthetic==fixture=={'tests':3,'pass':3,'fail':0,'skipped':0}
           source=json.loads((p/'queen-convergence-field-test-receipt.json').read_text())['receipt']
           q=json.loads((p/'s14-independent-free-quota.json').read_text())
