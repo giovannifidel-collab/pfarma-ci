@@ -14,12 +14,12 @@ jobs:
     if: github.ref == 'refs/heads/f7/exact-source-qualification-20261129'
     runs-on: ubuntu-24.04
     environment: pfarma-ci-trusted
-    timeout-minutes: 8
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 47f4ee1455f2aa40c8c99512aa4070b7eb0e6ec3
+          ref: b49203a2a65a48d82bd16436909446fc29ec0b60
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
           path: private-hive
@@ -46,15 +46,27 @@ jobs:
           test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
           test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
-          test "$(git -C private-hive rev-parse HEAD)" = 47f4ee1455f2aa40c8c99512aa4070b7eb0e6ec3
+          test "$(git -C private-hive rev-parse HEAD)" = b49203a2a65a48d82bd16436909446fc29ec0b60
       - name: Test bounded qualification policy and exact source in networkless sandboxes
         shell: bash
         run: |
           set -euo pipefail
           test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
           node --test private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs private-hive/ops/queen/s14/tests/f7-family-archive-slot.test.mjs private-hive/ops/queen/cognitive/tests/f7-family-planning.test.mjs private-hive/ops/queen/cognitive/tests/portfolio-planner.test.mjs private-hive/ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs private-hive/cloudflare/functions/tests/convergence-family-runtime.test.mjs > "$RUNNER_TEMP/f7-policy.log" 2>&1
-          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log"
+          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log" "$RUNNER_TEMP/f7-family-install.log"
           node private-hive/ops/queen/s14/f7-source-qualification-runner.mjs "$GITHUB_WORKSPACE"
+      - name: Install Family test dependencies without lifecycle scripts
+        working-directory: family-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
+          npm install --ignore-scripts --no-audit --no-fund --package-lock=false > "$RUNNER_TEMP/f7-family-install.log" 2>&1
+      - name: Full Family Cloud typecheck and regression with no network or source writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node private-hive/ops/queen/s14/f7-family-whole-project-reference.mjs "$GITHUB_WORKSPACE"
       - name: Recheck canonical refs and untouched PR875
         env:
           GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
