@@ -53,7 +53,34 @@ jobs:
           set -euo pipefail
           test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
           node --test private-hive/ops/queen/s12/tests/multiproject-qualification.test.mjs private-hive/ops/queen/s14/tests/f7-family-archive-slot.test.mjs private-hive/ops/queen/cognitive/tests/f7-family-planning.test.mjs private-hive/ops/queen/cognitive/tests/portfolio-planner.test.mjs private-hive/ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs private-hive/cloudflare/functions/tests/convergence-family-runtime.test.mjs > "$RUNNER_TEMP/f7-policy.log" 2>&1
-          grep -E '^# (tests|pass|fail) [0-9]+$' "$RUNNER_TEMP/f7-policy.log" "$RUNNER_TEMP/f7-family-install.log"
+          grep -E '^# (tests|pass|fail) [0-9]+
+          node private-hive/ops/queen/s14/f7-source-qualification-runner.mjs "$GITHUB_WORKSPACE"
+      - name: Install Family test dependencies without lifecycle scripts
+        working-directory: family-source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}${PFARMA_SOURCE_TOKEN:-}"
+          npm install --ignore-scripts --no-audit --no-fund --package-lock=false > "$RUNNER_TEMP/f7-family-install.log" 2>&1
+      - name: Full Family Cloud typecheck and regression with no network or source writes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node private-hive/ops/queen/s14/f7-family-whole-project-reference.mjs "$GITHUB_WORKSPACE"
+      - name: Recheck canonical refs and untouched PR875
+        env:
+          GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/giovannifidel-collab/hive-field/branches/main --jq .commit.sha)" = 030f0e4cf5be779dc90987c6746eadd4de6f6b7e
+          test "$(gh api repos/giovannifidel-collab/family-cloud/branches/agent%2Fbootstrap-family-cloud --jq .commit.sha)" = f9edfc48dc48f76264d8c587aed765d950b18d81
+          test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
+          echo F7_EXACT_SOURCE_READONLY_QUALIFICATION_ONLY
+      - name: Cleanup isolated sources
+        if: always()
+        run: rm -rf private-hive field-source family-source "$RUNNER_TEMP/f7-policy.log" "$RUNNER_TEMP/f7-family-install.log"
+ "$RUNNER_TEMP/f7-policy.log"
           node private-hive/ops/queen/s14/f7-source-qualification-runner.mjs "$GITHUB_WORKSPACE"
       - name: Install Family test dependencies without lifecycle scripts
         working-directory: family-source
