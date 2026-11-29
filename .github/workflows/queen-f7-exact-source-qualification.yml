@@ -22,6 +22,7 @@ jobs:
           ref: db0329522e6b6ac22a2f766e401f9b4f9b1e0872
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           persist-credentials: false
+          fetch-depth: 0
           path: private-hive
       - uses: actions/checkout@v4
         with:
