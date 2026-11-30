@@ -86,6 +86,20 @@ jobs:
           marker('F7_PRODUCTION_HTTP',prod_code)
           marker('F7_PRODUCTION_RESPONSE_CLASS',prod_kind)
           marker('F7_PRODUCTION_NON_AUTHORIZING',isinstance(prod,dict) and prod.get('activation_ready') is False and prod.get('permission_granted') is False and prod.get('project_writes') is False)
+          # Use the established curl transport as a read-only control; no alternate identity.
+          import subprocess,tempfile,pathlib
+          with tempfile.TemporaryDirectory() as tmp:
+              for label,url in [('PRODUCTION_HEALTH','https://hive-alveare.pages.dev/api/runtime-health'),('PRODUCTION_PREFLIGHT','https://hive-alveare.pages.dev'+route),('PREVIEW_PREFLIGHT',preview+route)]:
+                  dest=pathlib.Path(tmp,'response')
+                  result=subprocess.run(['curl','--silent','--show-error','--max-time','25','--proto','=https','--max-redirs','0','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+a,'-H','CF-Access-Client-Secret: '+b,'-H','Accept: application/json',url],capture_output=True,text=True)
+                  code=result.stdout.strip()
+                  marker('F7_CURL_'+label+'_HTTP',code if code.isdigit() and len(code)==3 else '000')
+                  try:obj=json.loads(dest.read_bytes()[:1000000])
+                  except Exception:obj={}
+                  marker('F7_CURL_'+label+'_JSON_OK',isinstance(obj,dict) and obj.get('ok') is True)
+                  if label.endswith('PREFLIGHT'):
+                      marker('F7_CURL_'+label+'_NON_AUTHORIZING',isinstance(obj,dict) and obj.get('activation_ready') is False and obj.get('permission_granted') is False)
+                  dest.unlink(missing_ok=True)
           status,data,kind=probe(preview)
           marker('F7_PREVIEW_RESPONSE_CLASS',kind)
           marker('F7_ACCESS_DIFFERENTIAL',prod_code==200 and prod_kind=='EXPECTED_API' and status==403)
