@@ -119,31 +119,9 @@ jobs:
           test "$(git hash-object ops/queen/visibility-guardian.mjs)" = '4f9b121e71815afa307ea3b9083b895b47d29e4a'
           log="$RUNNER_TEMP/f7-guardian-tests.log"
           if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --test ops/queen/visibility-clock-contract.test.mjs > "$log" 2>&1; then
-            grep -E '^# (tests|pass|fail) [0-9]+
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node ops/queen/visibility-guardian.mjs > "$log" 2>&1
-          grep -E '^(Structural|Telemetry) warnings: \*\*[0-9]+\*\*$' "$log"
-          echo 'GUARDIAN_OBSERVED_ONLY_NO_RELEASE_AUTHORITY'
-      - name: Remove private checkout and unredacted local logs
-        if: always()
-        shell: bash
-        run: |
-          rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$RUNNER_TEMP/f7-clean-home"
-          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log" "$RUNNER_TEMP/f7-guardian-tests.log"
-          echo 'No private source or test logs uploaded; no deployment or mandate activation.'
- "$log" || true
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
           else
-            grep -E '^# (tests|pass|fail) [0-9]+
-          env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node ops/queen/visibility-guardian.mjs > "$log" 2>&1
-          grep -E '^(Structural|Telemetry) warnings: \*\*[0-9]+\*\*$' "$log"
-          echo 'GUARDIAN_OBSERVED_ONLY_NO_RELEASE_AUTHORITY'
-      - name: Remove private checkout and unredacted local logs
-        if: always()
-        shell: bash
-        run: |
-          rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$RUNNER_TEMP/f7-clean-home"
-          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log"
-          echo 'No private source or test logs uploaded; no deployment or mandate activation.'
- "$log" || true
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
             exit 1
           fi
           log="$RUNNER_TEMP/f7-guardian.log"
@@ -155,5 +133,5 @@ jobs:
         shell: bash
         run: |
           rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$RUNNER_TEMP/f7-clean-home"
-          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log"
+          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log" "$RUNNER_TEMP/f7-guardian-tests.log"
           echo 'No private source or test logs uploaded; no deployment or mandate activation.'
