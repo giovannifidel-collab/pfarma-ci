@@ -17,14 +17,14 @@ jobs:
     timeout-minutes: 10
     environment: pfarma-ci-trusted
     env:
-      EXPECTED_HIVE_SHA: '61debce8a9ed34d90ca89696a294d8a2481a5f12'
+      EXPECTED_HIVE_SHA: '1895fcf88c5b75180209f5aedad1e338d85345b6'
       EXPECTED_BASE_SHA: '6dc39d638c1c51a75d16add027a13b86c1addedf'
     steps:
       - name: Check out exact private candidate over authenticated HTTPS
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: '61debce8a9ed34d90ca89696a294d8a2481a5f12'
+          ref: '1895fcf88c5b75180209f5aedad1e338d85345b6'
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           path: private-hive
           persist-credentials: false
