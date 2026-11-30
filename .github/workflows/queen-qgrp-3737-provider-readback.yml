@@ -1,0 +1,116 @@
+name: QGRP incident 3737 provider observation only
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/queen-qgrp-3737-provider-readback.yml']
+permissions: {contents: read}
+jobs:
+  observe:
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pfarma-ci-trusted
+    env:
+      DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      ALT_DEPLOY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+      BILLING: ${{ secrets.CF_BILLING_READ_TOKEN }}
+    steps:
+      - name: Observe fixed historical window using existing Cloudflare read permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,urllib.request,urllib.error,datetime,re,math
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          deploy=[t for t in (os.getenv('DEPLOY'),os.getenv('ALT_DEPLOY')) if t]
+          tokens=deploy+[t for t in (os.getenv('BILLING'),) if t]
+          def call(path,token,payload=None):
+              if not token:return 0,{}
+              headers={'Authorization':'Bearer '+token,'Accept':'application/json'}
+              data=None
+              if payload is not None:
+                  headers['Content-Type']='application/json'
+                  data=json.dumps(payload).encode()
+              req=urllib.request.Request('https://api.cloudflare.com/client/v4'+path,data=data,method='POST' if data is not None else 'GET',headers=headers)
+              try:
+                  with opener.open(req,timeout=12) as res:
+                      raw=res.read(2000001)
+                      if len(raw)>2000000:return 0,{}
+                      obj=json.loads(raw)
+                      return res.status,obj if isinstance(obj,dict) else {}
+              except urllib.error.HTTPError as e:return e.code,{}
+              except Exception:return 0,{}
+          accounts=set()
+          for token in deploy:
+              code,body=call('/accounts?per_page=50',token)
+              if code!=200 or body.get('success') is not True:continue
+              rows=body.get('result')
+              if not isinstance(rows,list) or len(rows)>=50 or (body.get('result_info') or {}).get('total_pages',1)!=1:continue
+              for a in rows:
+                  aid=a.get('id','')
+                  if not isinstance(aid,str) or not re.fullmatch('[a-f0-9]{32}',aid):continue
+                  code,project=call('/accounts/'+aid+'/pages/projects/hive-alveare',token)
+                  p=project.get('result') or {}
+                  cfg=(p.get('source') or {}).get('config') or {}
+                  if code==200 and project.get('success') is True and p.get('name')=='hive-alveare' and cfg.get('owner')=='giovannifidel-collab' and cfg.get('repo_name')=='hive-alveare':accounts.add(aid)
+          if len(accounts)!=1:
+              print('QGRP_ACCOUNT=UNVERIFIED');raise SystemExit(2)
+          aid=next(iter(accounts))
+          print('QGRP_ACCOUNT=VERIFIED')
+          code,subs=call('/accounts/'+aid+'/subscriptions',os.getenv('BILLING'))
+          if code==200 and subs.get('success') is True and isinstance(subs.get('result'),list):
+              plans=[]
+              for item in subs['result']:
+                  plan=item.get('rate_plan') or {}
+                  name=' '.join(str(plan.get(k) or '') for k in ('id','name','public_name','scope')).lower()
+                  if ('worker' in name or 'ai gateway' in name) and str(item.get('state','')).lower() not in ('expired','cancelled','failed'):plans.append(name)
+              paid=any(any(t in n for t in ('paid','standard','enterprise','bundled')) for n in plans)
+              ambiguous=any('free' not in n and not any(t in n for t in ('paid','standard','enterprise','bundled')) for n in plans)
+              print('QGRP_CURRENT_WORKERS_PAID='+('PRESENT' if paid else 'UNKNOWN' if ambiguous else 'NOT_OBSERVED'))
+          else:print('QGRP_CURRENT_WORKERS_PAID=UNAVAILABLE')
+          query='query($tag:String!,$start:Time!,$end:Time!){viewer{accounts(filter:{accountTag:$tag}){aiInferenceAdaptiveGroups(limit:100,filter:{datetime_geq:$start,datetime_leq:$end}){sum{totalNeurons}}}}}'
+          windows=[('DAY_BEFORE_CALL','2026-11-29T00:00:00Z','2026-11-29T16:52:28Z'),('INCIDENT_MINUTE','2026-11-29T16:52:00Z','2026-11-29T16:53:00Z'),('AFTER_CALL_TO_FEEDBACK','2026-11-29T16:52:34Z','2026-11-29T17:05:30Z'),('AFTER_FEEDBACK_TO_REVOCATION','2026-11-29T17:05:30Z','2026-11-29T18:53:00Z'),('FULL_DAY','2026-11-29T00:00:00Z','2026-11-29T23:59:59Z')]
+          for label,start,end in windows:
+              found=False
+              for token in tokens:
+                  code,body=call('/graphql',token,{'query':query,'variables':{'tag':aid,'start':start,'end':end}})
+                  if code!=200 or body.get('errors'):continue
+                  accs=((body.get('data') or {}).get('viewer') or {}).get('accounts') or []
+                  if len(accs)!=1:continue
+                  groups=accs[0].get('aiInferenceAdaptiveGroups')
+                  if not isinstance(groups,list) or len(groups)>=100:continue
+                  vals=[(g.get('sum') or {}).get('totalNeurons') for g in groups]
+                  if any(type(x) not in (int,float) or not math.isfinite(x) or x<0 for x in vals):continue
+                  print('QGRP_'+label+'_NEURONS='+str(round(sum(vals),6))+' GROUPS='+str(len(groups))+' SCOPE=ACCOUNT_AGGREGATE')
+                  found=True
+                  break
+              if not found:print('QGRP_'+label+'_NEURONS=UNAVAILABLE')
+          def ms(s):return int(datetime.datetime.fromisoformat(s.replace('Z','+00:00')).timestamp()*1000)
+          # Dry query only. Never print raw logs, identifiers or prompt/response.
+          for label,needle in [('OWNER_RUN','46286404671'),('EXACT_ENDPOINT','/api/queen-owner-seven-day-mandate?version=2')]:
+              payload={'queryId':'qgrp-3737-observation-'+label.lower(),'timeframe':{'from':ms('2026-11-29T16:52:20Z'),'to':ms('2026-11-29T16:53:10Z')},'dry':True,'view':'events','limit':100,'parameters':{'needle':{'value':needle,'isRegex':False,'matchCase':True}}}
+              found=False
+              for token in tokens:
+                  code,body=call('/accounts/'+aid+'/workers/observability/telemetry/query',token,payload)
+                  if code!=200 or body.get('success') is not True:continue
+                  result=body.get('result') or {}
+                  if (result.get('run') or {}).get('dry') is not True:
+                      print('QGRP_TELEMETRY_'+label+'=DRY_RESULT_UNVERIFIED');found=True;break
+                  events=result.get('events')
+                  if isinstance(events,dict):events=events.get('events')
+                  if not isinstance(events,list):
+                      print('QGRP_TELEMETRY_'+label+'=RESPONSE_SHAPE_UNVERIFIED');found=True;break
+                  outcomes={}
+                  for event in events:
+                      if not isinstance(event,dict):continue
+                      status=(event.get('$workers') or {}).get('outcome')
+                      status=status if status in ('ok','exception','exceededCpu','exceededMemory','canceled','unknown','scriptNotFound','responseStreamDisconnected') else 'other_or_missing'
+                      outcomes[status]=outcomes.get(status,0)+1
+                  print('QGRP_TELEMETRY_'+label+'='+json.dumps({'returned_events':len(events),'limit_reached':len(events)>=100,'outcomes':outcomes},separators=(',',':')))
+                  found=True;break
+              if not found:print('QGRP_TELEMETRY_'+label+'=UNAVAILABLE')
+          print('QGRP_PROVIDER_OUTCOME_NOT_ATTESTED=TRUE')
+          print('QGRP_NO_INFERENCE_NO_RUNTIME_MUTATION=TRUE')
+          PY
