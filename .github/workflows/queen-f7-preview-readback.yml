@@ -57,54 +57,40 @@ jobs:
           a=os.getenv('CF_ACCESS_CLIENT_ID');b=os.getenv('CF_ACCESS_CLIENT_SECRET')
           if not a or not b:
               marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_ACCESS_BINDING_MISSING');raise SystemExit(0)
-          # Compare the same protected, read-only route with identical service identity.
-          # Never follow redirects, output raw bodies, or retry with weaker credentials.
-          headers={'CF-Access-Client-Id':a,'CF-Access-Client-Secret':b,'Accept':'application/json'}
-          route='/api/queen-owner-seven-day-mandate?view=f7-preflight'
-          def probe(base):
-              try:
-                  q=urllib.request.Request(base+route,method='GET',headers=headers)
-                  with opener.open(q,timeout=25) as res:
-                      raw=res.read(1000001)
-                      try:data=json.loads(raw) if len(raw)<=1000000 else None
-                      except Exception:data=None
-                      return res.status,data,'EXPECTED_API' if isinstance(data,dict) and data.get('route')=='f7-family-activation-preflight' else 'UNCLASSIFIED'
-              except urllib.error.HTTPError as e:
-                  raw=e.read(16384);ctype=e.headers.get('Content-Type','').lower()
-                  try:data=json.loads(raw)
-                  except Exception:data=None
-                  if isinstance(data,dict) and data.get('decision')=='DENY' and data.get('permission_granted') is False:
-                      kind='APPLICATION_DENIAL'
-                  elif 'text/html' in ctype and (b'cloudflare access' in raw.lower() or b'cloudflareaccess.com' in raw.lower() or b'you do not have access' in raw.lower()):
-                      kind='ACCESS_HTML_DENIAL'
-                  elif 'text/html' in ctype:kind='HTML_DENIAL_UNATTRIBUTED'
-                  elif e.code in (301,302,303,307,308):kind='REDIRECT_NOT_FOLLOWED'
-                  else:kind='UNCLASSIFIED_DENIAL'
-                  return e.code,None,kind
-              except Exception:return 0,None,'TRANSPORT_FAILURE'
-          prod_code,prod,prod_kind=probe('https://hive-alveare.pages.dev')
-          marker('F7_PRODUCTION_HTTP',prod_code)
-          marker('F7_PRODUCTION_RESPONSE_CLASS',prod_kind)
-          marker('F7_PRODUCTION_NON_AUTHORIZING',isinstance(prod,dict) and prod.get('activation_ready') is False and prod.get('permission_granted') is False and prod.get('project_writes') is False)
-          # Use the established curl transport as a read-only control; no alternate identity.
+          # Use the established S1 curl transport, same service identity, fixed GET paths.
           import subprocess,tempfile,pathlib
-          with tempfile.TemporaryDirectory() as tmp:
-              for label,url in [('PRODUCTION_HEALTH','https://hive-alveare.pages.dev/api/runtime-health'),('PRODUCTION_PREFLIGHT','https://hive-alveare.pages.dev'+route),('PREVIEW_PREFLIGHT',preview+route)]:
+          route='/api/queen-owner-seven-day-mandate?view=f7-preflight'
+          def probe(url):
+              with tempfile.TemporaryDirectory() as tmp:
                   dest=pathlib.Path(tmp,'response')
-                  result=subprocess.run(['curl','--silent','--show-error','--max-time','25','--proto','=https','--max-redirs','0','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+a,'-H','CF-Access-Client-Secret: '+b,'-H','Accept: application/json',url],capture_output=True,text=True)
+                  result=subprocess.run(['curl','--silent','--show-error','--max-time','25','--proto','=https','--max-redirs','0','--max-filesize','1000000','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+a,'-H','CF-Access-Client-Secret: '+b,'-H','Accept: application/json',url],capture_output=True,text=True)
                   code=result.stdout.strip()
-                  marker('F7_CURL_'+label+'_HTTP',code if code.isdigit() and len(code)==3 else '000')
-                  try:obj=json.loads(dest.read_bytes()[:1000000])
-                  except Exception:obj={}
-                  marker('F7_CURL_'+label+'_JSON_OK',isinstance(obj,dict) and obj.get('ok') is True)
-                  if label.endswith('PREFLIGHT'):
-                      marker('F7_CURL_'+label+'_NON_AUTHORIZING',isinstance(obj,dict) and obj.get('activation_ready') is False and obj.get('permission_granted') is False)
-                  dest.unlink(missing_ok=True)
-          status,data,kind=probe(preview)
-          marker('F7_PREVIEW_RESPONSE_CLASS',kind)
-          marker('F7_ACCESS_DIFFERENTIAL',prod_code==200 and prod_kind=='EXPECTED_API' and status==403)
-          marker('F7_PREVIEW_HTTP',status)
-          if status!=200 or not isinstance(data,dict) or data.get('route')!='f7-family-activation-preflight':
+                  status=int(code) if result.returncode==0 and code.isdigit() and len(code)==3 else 0
+                  try:data=json.loads(dest.read_bytes())
+                  except Exception:data=None
+                  return status,data if isinstance(data,dict) else {}
+          def report_route(label,status,data):
+              marker('F7_'+label+'_HTTP',status)
+              marker('F7_'+label+'_API_OK',data.get('ok') is True)
+              marker('F7_'+label+'_EXPECTED_ROUTE',data.get('route')=='f7-family-activation-preflight')
+              marker('F7_'+label+'_NON_AUTHORIZING',data.get('activation_ready') is False and data.get('permission_granted') is False and data.get('project_writes') is False)
+              allowed={'live_readback_unavailable','source_alignment','family_exact_source','family_goal_valid','manual_collision_clear','existing_pr_preserved','reference_ci_verified','no_active_prior_mandate','executor_enrolled','live_activation_certified'}
+              blockers=data.get('blockers')
+              if isinstance(blockers,list):
+                  marker('F7_'+label+'_BLOCKERS',','.join(sorted(set(x for x in blockers if isinstance(x,str) and x in allowed))) or 'NONE')
+                  marker('F7_'+label+'_UNKNOWN_BLOCKER_COUNT',sum(not isinstance(x,str) or x not in allowed for x in blockers))
+              gates=data.get('gates')
+              if isinstance(gates,dict):
+                  for name in sorted(allowed & gates.keys()):
+                      marker('F7_'+label+'_GATE_'+name,gates[name] is True)
+          health,hd=probe('https://hive-alveare.pages.dev/api/runtime-health')
+          marker('F7_PRODUCTION_HEALTH_HTTP',health)
+          marker('F7_PRODUCTION_HEALTH_OK',hd.get('ok') is True)
+          prod_code,prod=probe('https://hive-alveare.pages.dev'+route)
+          report_route('PRODUCTION',prod_code,prod)
+          status,data=probe(preview+route)
+          report_route('PREVIEW',status,data)
+          if status!=200 or data.get('route')!='f7-family-activation-preflight':
               marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_ROUTE_UNVERIFIED');raise SystemExit(0)
           review=data.get('recovery_review') or {};admission=data.get('recovery_admission') or {}
           source=admission.get('source_qualification') or {};deploy=admission.get('deployment_observation') or {}
