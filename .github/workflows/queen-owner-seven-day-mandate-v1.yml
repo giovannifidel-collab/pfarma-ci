@@ -13,6 +13,21 @@ on:
         type: boolean
         required: false
         default: false
+      record_f7_recovery_disposition:
+        description: 'Owner: record independently attested incident 3737 disposition only; no activation, grant, retry or project writes'
+        type: boolean
+        required: false
+        default: false
+      f7_disposition_hive_sha:
+        description: 'Exact deployed HIVE main SHA for disposition only'
+        type: string
+        required: false
+        default: ''
+      f7_disposition_evidence_sha256:
+        description: 'SHA256 of independently reviewed incident assessment'
+        type: string
+        required: false
+        default: ''
       approve_f7_family_transition:
         description: 'Owner: transition completed Field mandate 46213984836 to exact Family archive-size sandbox only; preserve old receipt, budget and global manual lock; no PR publication, release or paid fallback'
         type: boolean
@@ -72,8 +87,60 @@ jobs:
           grep -Fq "github.event_name == 'workflow_dispatch'" .github/workflows/queen-owner-seven-day-mandate-v1.yml
           grep -Fq 'no_auto_merge' .github/workflows/queen-owner-seven-day-mandate-v1.yml
           echo S12_OWNER_7DAY_SIGNER_SOURCE_ONLY=PASS
+      - name: F7 disposition source syntax and isolated negative guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib, os, subprocess, tempfile
+          source=pathlib.Path('.github/workflows/queen-owner-seven-day-mandate-v1.yml').read_text()
+          section=source.split('\n  record-f7-disposition:\n',1)[1]
+          assert "if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition == true" in section
+          assert "if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition != true" in source
+          assert section.count("method:'POST'")==1
+          assert "action:'record-f7-recovery-disposition'" in section
+          assert 'transition-family-convergence' not in section and 'generate-family-sandbox' not in section
+          steps=section.split('        run: |\n')[1:]
+          assert len(steps)==2
+          scripts=['\n'.join(line[10:] for line in x.splitlines() if line.startswith('          '))+'\n' for x in steps]
+          with tempfile.TemporaryDirectory() as tmp:
+              paths=[pathlib.Path(tmp,f'step{i}.sh') for i in range(2)]
+              for p,s in zip(paths,scripts):
+                  p.write_text(s)
+                  subprocess.run(['bash','-n',str(p)],check=True)
+              js=scripts[1].split("<<'JS'\n",1)[1].rsplit('\nJS\n',1)[0]
+              jsfile=pathlib.Path(tmp,'disposition.mjs');jsfile.write_text(js)
+              subprocess.run(['node','--check',str(jsfile)],check=True)
+              env={'PATH':os.environ['PATH'],'HOME':tmp,'GITHUB_ACTOR':'giovannifidel-collab','GITHUB_ACTOR_ID':'305755860','GITHUB_EVENT_NAME':'workflow_dispatch','GITHUB_REF':'refs/heads/main','GITHUB_RUN_ATTEMPT':'1','F7_EXPECTED_HIVE':'a'*40,'F7_EVIDENCE':'b'*64,'GITHUB_ENV':str(pathlib.Path(tmp,'env'))}
+              for flag in ['OWNER_APPROVE','OWNER_REVOKE','CONVERGENCE_APPROVE','CONVERGENCE_REVOKE','F7_APPROVE']:env[flag]='false'
+              fake=pathlib.Path(tmp,'mock.sh')
+              fake.write_text("gh(){ echo UNEXPECTED_GITHUB >&2; return 90; }; curl(){ echo UNEXPECTED_NETWORK >&2; return 91; }; export -f gh curl\n")
+              env['BASH_ENV']=str(fake)
+              for key,value in [('GITHUB_ACTOR','not-owner'),('GITHUB_ACTOR_ID','1'),('GITHUB_EVENT_NAME','push'),('GITHUB_REF','refs/heads/other'),('GITHUB_RUN_ATTEMPT','2'),('OWNER_APPROVE','true'),('OWNER_REVOKE','true'),('CONVERGENCE_APPROVE','true'),('CONVERGENCE_REVOKE','true'),('F7_APPROVE','true'),('F7_EXPECTED_HIVE','wrong'),('F7_EVIDENCE','wrong')]:
+                  p=subprocess.run(['bash',str(paths[0])],env={**env,key:value},capture_output=True,text=True)
+                  assert p.returncode!=0 and 'UNEXPECTED_' not in p.stderr,(key,p.returncode)
+              harness=pathlib.Path(tmp,'harness.mjs')
+              harness.write_text("""
+          import assert from 'node:assert/strict';
+          const mode=process.argv[2];let calls=0;
+          Object.assign(process.env,{ACTIONS_ID_TOKEN_REQUEST_URL:'https://oidc.example.test/request',ACTIONS_ID_TOKEN_REQUEST_TOKEN:'fixture',CF_ACCESS_CLIENT_ID:'fixture',CF_ACCESS_CLIENT_SECRET:'fixture',F7_POLICY_BLOB:'a'.repeat(40),F7_EVIDENCE:'b'.repeat(64),GITHUB_RUN_ID:'123',GITHUB_RUN_ATTEMPT:'1',GITHUB_SHA:'c'.repeat(40)});
+          if(mode==='missing')delete process.env.F7_EVIDENCE;
+          globalThis.fetch=async (url,options)=>{
+            calls++;
+            if(calls===1){assert.ok(String(url).startsWith('https://oidc.example.test/'));return {ok:true,json:async()=>({value:'x'.repeat(400)})};}
+            assert.equal(calls,2);assert.equal(url,'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2');assert.equal(options.method,'POST');assert.equal(options.redirect,'error');
+            const b=JSON.parse(options.body);assert.deepEqual(b,{action:'record-f7-recovery-disposition',run_id:123,run_attempt:1,public_sha:'c'.repeat(40),expected_owner_run_id:46286404671,policy_blob_sha:'a'.repeat(40),evidence_sha256:'b'.repeat(64)});
+            return {ok:true,json:async()=>({ok:true,decision:'F7_DISPOSITION_RECORDED_ONLY',mandate_status:mode==='active'?'ACTIVE':'REVOKED',activation_ready:false,execution_authorized:mode==='grant',permission_granted:false,project_writes:false,event_id:123})};
+          };
+          let passed=true;try{await import('./disposition.mjs')}catch(e){if(e.code==='ERR_ASSERTION')throw e;passed=false;}
+          assert.equal(passed,mode==='valid');assert.equal(calls,mode==='missing'?0:2);
+          """)
+              for mode in ['valid','missing','active','grant']:
+                  subprocess.run(['node',str(harness),mode],env={'PATH':os.environ['PATH'],'HOME':tmp},check=True,capture_output=True)
+          print('F7_DISPOSITION_SOURCE_SYNTAX_AND_16_ISOLATED_CASES=PASS')
+          PY
   sign-owner:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition != true
     runs-on: ubuntu-latest
     timeout-minutes: 18
     environment: pfarma-ci-trusted
@@ -588,3 +655,67 @@ jobs:
       - name: Remove transient private source and proposal
         if: always()
         run: rm -rf private-hive field-source "$RUNNER_TEMP/s14-independent-free-quota.json" "$RUNNER_TEMP/queen-convergence-field-proposal.json" "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" "$RUNNER_TEMP/queen-convergence-field-terminal.json" "$RUNNER_TEMP/queen-convergence-field-failure.json" "$RUNNER_TEMP/queen-convergence-field-repair-failure.json" "$RUNNER_TEMP/queen-convergence-field-proposal.json.repair"
+
+  record-f7-disposition:
+    if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pfarma-ci-trusted
+    permissions: {contents: read, id-token: write}
+    env:
+      GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      OWNER_APPROVE: ${{ inputs.approve_seven_day_owner_mandate }}
+      OWNER_REVOKE: ${{ inputs.revoke_existing_mandate }}
+      CONVERGENCE_APPROVE: ${{ inputs.approve_convergence_mandate }}
+      CONVERGENCE_REVOKE: ${{ inputs.revoke_convergence_mandate }}
+      F7_APPROVE: ${{ inputs.approve_f7_family_transition }}
+      F7_EXPECTED_HIVE: ${{ inputs.f7_disposition_hive_sha }}
+      F7_EVIDENCE: ${{ inputs.f7_disposition_evidence_sha256 }}
+    steps:
+      - name: Require exact single Owner decision and independently attested assessment
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTOR" = giovannifidel-collab
+          test "$GITHUB_ACTOR_ID" = 305755860
+          test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          test "$GITHUB_REF" = refs/heads/main
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          for flag in "$OWNER_APPROVE" "$OWNER_REVOKE" "$CONVERGENCE_APPROVE" "$CONVERGENCE_REVOKE" "$F7_APPROVE"; do
+            test "$flag" != true || { echo F7_DENY_CONFLICTING_OWNER_DECISION; exit 3; }
+          done
+          [[ "$F7_EXPECTED_HIVE" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$F7_EVIDENCE" =~ ^[a-f0-9]{64}$ ]]
+          hive="$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq '.commit.sha')"
+          pin="$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')"
+          test "$hive" = "$F7_EXPECTED_HIVE"
+          test "$pin" = "$hive"
+          candidate="$(gh api repos/giovannifidel-collab/hive-alveare/pulls/176 --jq '.head.sha')"
+          [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]
+          policy="$(gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s12/convergence-owner-mandate.mjs?ref=$hive" --jq .sha)"
+          [[ "$policy" =~ ^[a-f0-9]{40}$ ]]
+          digest="$(gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/governance/F7_RECOVERY_EVIDENCE.3737.attested.json?ref=$candidate" --jq .content | tr -d '\n' | base64 -d | sha256sum | cut -d ' ' -f1)"
+          test "$digest" = "$F7_EVIDENCE"
+          status="$(curl --fail --silent --show-error --max-time 30 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=f7-preflight')"
+          jq -e --arg sha "$hive" '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha==$sha and .prior_owner_run_id==46286404671 and .recovery_review.ok==true and .permission_granted==false and .project_writes==false' <<<"$status" >/dev/null
+          echo "F7_POLICY_BLOB=$policy" >> "$GITHUB_ENV"
+      - name: Authenticate disposition recording only and verify revoked readback
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          const e=process.env,deny=()=>{throw Error('F7_DISPOSITION_DENIED')};
+          if(!e.ACTIONS_ID_TOKEN_REQUEST_URL||!e.ACTIONS_ID_TOKEN_REQUEST_TOKEN||!e.CF_ACCESS_CLIENT_ID||!e.CF_ACCESS_CLIENT_SECRET||!/^[a-f0-9]{40}$/.test(e.F7_POLICY_BLOB||'')||!/^[a-f0-9]{64}$/.test(e.F7_EVIDENCE||''))deny();
+          const req=e.ACTIONS_ID_TOKEN_REQUEST_URL;
+          const r=await fetch(req+(req.includes('?')?'&':'?')+'audience='+encodeURIComponent('hive-queen-owner-seven-day-v1'),{headers:{authorization:'Bearer '+e.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error'});
+          if(!r.ok)deny();
+          const token=(await r.json()).value;
+          if(typeof token!=='string'||token.length<300)deny();
+          const body={action:'record-f7-recovery-disposition',run_id:Number(e.GITHUB_RUN_ID),run_attempt:Number(e.GITHUB_RUN_ATTEMPT),public_sha:e.GITHUB_SHA,expected_owner_run_id:46286404671,policy_blob_sha:e.F7_POLICY_BLOB,evidence_sha256:e.F7_EVIDENCE};
+          const res=await fetch('https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2',{method:'POST',redirect:'error',headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET,'X-Queen-CI-OIDC':token,'content-type':'application/json'},body:JSON.stringify(body)});
+          const x=await res.json().catch(()=>null);
+          if(!res.ok||x?.ok!==true||x.decision!=='F7_DISPOSITION_RECORDED_ONLY'||x.mandate_status!=='REVOKED'||x.activation_ready!==false||x.execution_authorized!==false||x.permission_granted!==false||x.project_writes!==false||!Number.isSafeInteger(x.event_id))deny();
+          console.log('F7_DISPOSITION_RECORDED_ONLY_NO_EXECUTION_AUTHORITY');
+          JS
