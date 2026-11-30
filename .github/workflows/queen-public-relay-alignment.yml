@@ -1,0 +1,33 @@
+name: Public relay alignment check
+on:
+  push:
+    branches: [f7/relay-public-alignment-v2]
+    paths: ['.github/workflows/queen-public-relay-alignment.yml']
+  pull_request:
+    paths: ['.github/workflows/queen-public-relay-alignment.yml', 'hive-source-ref.txt', 'hive-world-state.json']
+permissions:
+  contents: read
+jobs:
+  public-relay-alignment:
+    name: Public relay alignment
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Validate public coordination metadata only
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {readFileSync} from 'node:fs';
+          const pin=readFileSync('hive-source-ref.txt','utf8').trim();
+          const world=JSON.parse(readFileSync('hive-world-state.json','utf8'));
+          assert.match(pin,/^[a-f0-9]{40}$/);
+          assert.equal(world.schema_version,1);
+          assert.equal(world.policy,'authoritative-source-first');
+          assert.equal(world.projects.hive.source.sha,pin,'Public world state and relay pin diverge');
+          assert.equal(world.projects.hive.source.available,true);
+          console.log('PUBLIC_COORDINATION_METADATA_ALIGNED');
+          console.log('NO_PRIVATE_CHECKOUT_NO_RUNTIME_DISPATCH_NO_EXECUTION_AUTHORITY');
+          JS
