@@ -57,7 +57,38 @@ jobs:
           a=os.getenv('CF_ACCESS_CLIENT_ID');b=os.getenv('CF_ACCESS_CLIENT_SECRET')
           if not a or not b:
               marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_ACCESS_BINDING_MISSING');raise SystemExit(0)
-          status,data=get(preview+'/api/queen-owner-seven-day-mandate?view=f7-preflight',{'CF-Access-Client-Id':a,'CF-Access-Client-Secret':b,'Accept':'application/json'})
+          # Compare the same protected, read-only route with identical service identity.
+          # Never follow redirects, output raw bodies, or retry with weaker credentials.
+          headers={'CF-Access-Client-Id':a,'CF-Access-Client-Secret':b,'Accept':'application/json'}
+          route='/api/queen-owner-seven-day-mandate?view=f7-preflight'
+          def probe(base):
+              try:
+                  q=urllib.request.Request(base+route,method='GET',headers=headers)
+                  with opener.open(q,timeout=25) as res:
+                      raw=res.read(1000001)
+                      try:data=json.loads(raw) if len(raw)<=1000000 else None
+                      except Exception:data=None
+                      return res.status,data,'EXPECTED_API' if isinstance(data,dict) and data.get('route')=='f7-family-activation-preflight' else 'UNCLASSIFIED'
+              except urllib.error.HTTPError as e:
+                  raw=e.read(16384);ctype=e.headers.get('Content-Type','').lower()
+                  try:data=json.loads(raw)
+                  except Exception:data=None
+                  if isinstance(data,dict) and data.get('decision')=='DENY' and data.get('permission_granted') is False:
+                      kind='APPLICATION_DENIAL'
+                  elif 'text/html' in ctype and (b'cloudflare access' in raw.lower() or b'cloudflareaccess.com' in raw.lower() or b'you do not have access' in raw.lower()):
+                      kind='ACCESS_HTML_DENIAL'
+                  elif 'text/html' in ctype:kind='HTML_DENIAL_UNATTRIBUTED'
+                  elif e.code in (301,302,303,307,308):kind='REDIRECT_NOT_FOLLOWED'
+                  else:kind='UNCLASSIFIED_DENIAL'
+                  return e.code,None,kind
+              except Exception:return 0,None,'TRANSPORT_FAILURE'
+          prod_code,prod,prod_kind=probe('https://hive-alveare.pages.dev')
+          marker('F7_PRODUCTION_HTTP',prod_code)
+          marker('F7_PRODUCTION_RESPONSE_CLASS',prod_kind)
+          marker('F7_PRODUCTION_NON_AUTHORIZING',isinstance(prod,dict) and prod.get('activation_ready') is False and prod.get('permission_granted') is False and prod.get('project_writes') is False)
+          status,data,kind=probe(preview)
+          marker('F7_PREVIEW_RESPONSE_CLASS',kind)
+          marker('F7_ACCESS_DIFFERENTIAL',prod_code==200 and prod_kind=='EXPECTED_API' and status==403)
           marker('F7_PREVIEW_HTTP',status)
           if status!=200 or not isinstance(data,dict) or data.get('route')!='f7-family-activation-preflight':
               marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_ROUTE_UNVERIFIED');raise SystemExit(0)
