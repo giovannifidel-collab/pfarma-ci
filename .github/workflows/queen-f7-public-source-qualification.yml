@@ -1,0 +1,127 @@
+name: Queen F7 public relay source qualification
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/queen-f7-public-source-qualification.yml']
+permissions:
+  contents: read
+concurrency:
+  group: queen-f7-public-source-qualification
+  cancel-in-progress: false
+jobs:
+  qualify:
+    name: F7 exact candidate source qualification (no execution authority)
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pfarma-ci-trusted
+    env:
+      EXPECTED_HIVE_SHA: 'e4764ae5c5ebe2606d9ab18551de7114a0ff8783'
+      EXPECTED_BASE_SHA: '6dc39d638c1c51a75d16add027a13b86c1addedf'
+    steps:
+      - name: Check out exact private candidate over authenticated HTTPS
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 'e4764ae5c5ebe2606d9ab18551de7114a0ff8783'
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          path: private-hive
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up Node 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Confirm exact SHA, ancestor, scope and isolated test environment
+        id: scope
+        shell: bash
+        working-directory: private-hive
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$EXPECTED_HIVE_SHA"
+          git merge-base --is-ancestor "$EXPECTED_BASE_SHA" HEAD
+          git diff --name-only "$EXPECTED_BASE_SHA"...HEAD | LC_ALL=C sort > "$RUNNER_TEMP/f7-changes"
+          printf '%s\n' \
+            ".github/workflows/f7-recovery-source-qualification.yml" \
+            ".github/workflows/f7-relay-diagnostics-source.yml" \
+            ".github/workflows/queen-s12-owner-seven-day-source-ci.yml" \
+            "cloudflare/functions/_lib/convergence-family-runtime.js" \
+            "cloudflare/functions/api/queen-owner-seven-day-mandate.js" \
+            "ops/queen/governance/F7_RECOVERY_EVIDENCE.3737.candidate.json" \
+            "ops/queen/s12/convergence-owner-mandate.mjs" \
+            "ops/queen/s12/f7-recovery-admission-preflight.mjs" \
+            "ops/queen/s12/f7-recovery-admission-preflight.test.mjs" \
+            "ops/queen/s12/f7-recovery-engine.test.mjs" \
+            "ops/queen/s12/f7-recovery-github-evidence.mjs" \
+            "ops/queen/s12/f7-recovery-github-evidence.test.mjs" \
+            "ops/queen/s12/f7-recovery-lifecycle.experiment.test.mjs" \
+            "ops/queen/s14/f7-family-owner-relay.mjs" \
+            "ops/queen/s14/f7-family-relay-diagnostics.test.mjs" | LC_ALL=C sort > "$RUNNER_TEMP/f7-expected"
+          cmp -s "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected"
+          if git config --local --get-regexp 'http\..*extraheader|credential\.' >/dev/null 2>&1; then
+            echo 'Persistent checkout authentication detected'; exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/f7-clean-home"
+          sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --version
+          echo 'EXACT_SOURCE_SCOPE_15=PASS'
+      - name: F7 recovery source qualification
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        working-directory: private-hive
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/f7-recovery.log"
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --test ops/queen/s12/f7-recovery-engine.test.mjs ops/queen/s12/f7-recovery-lifecycle.experiment.test.mjs ops/queen/s12/f7-recovery-admission-preflight.test.mjs ops/queen/s12/f7-recovery-github-evidence.test.mjs > "$log" 2>&1; then
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'RECOVERY_SOURCE=PASS'
+          else
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'RECOVERY_SOURCE=FAIL'; exit 1
+          fi
+      - name: F7 relay diagnostics
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        working-directory: private-hive
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/f7-diagnostics.log"
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" bash -c 'node --check ops/queen/s14/f7-family-owner-relay.mjs && node --test ops/queen/s14/f7-family-relay-diagnostics.test.mjs' > "$log" 2>&1; then
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'DIAGNOSTICS_SOURCE=PASS'
+          else
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'DIAGNOSTICS_SOURCE=FAIL'; exit 1
+          fi
+      - name: S12 bounded Owner mandate source
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        working-directory: private-hive
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/f7-s12.log"
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" bash -c 'node --check ops/queen/s12/s12-github-oidc.mjs && node --check ops/queen/s12/s12-seven-day-owner-mandate.mjs && node --check cloudflare/functions/api/queen-owner-seven-day-mandate.js && node --test ops/queen/s12/tests/s12-seven-day-owner-mandate.test.mjs ops/queen/s12/tests/s12-github-oidc.test.mjs' > "$log" 2>&1; then
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'S12_SOURCE=PASS'
+          else
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'S12_SOURCE=FAIL'; exit 1
+          fi
+      - name: Observe Queen global visibility (non-blocking semantics)
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        working-directory: private-hive
+        run: |
+          set -euo pipefail
+          test "$(git hash-object ops/queen/visibility-guardian.mjs)" = '902b0907adfcae2eb2d4667fb5423a239f49c6c3'
+          log="$RUNNER_TEMP/f7-guardian.log"
+          env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node ops/queen/visibility-guardian.mjs > "$log" 2>&1
+          grep -E '^(Structural|Telemetry) warnings: \*\*[0-9]+\*\*$' "$log"
+          echo 'GUARDIAN_OBSERVED_ONLY_NO_RELEASE_AUTHORITY'
+      - name: Remove private checkout and unredacted local logs
+        if: always()
+        shell: bash
+        run: |
+          rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$RUNNER_TEMP/f7-clean-home"
+          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log"
+          echo 'No private source or test logs uploaded; no deployment or mandate activation.'
