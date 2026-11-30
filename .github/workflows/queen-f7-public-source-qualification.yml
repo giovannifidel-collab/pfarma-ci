@@ -17,14 +17,14 @@ jobs:
     timeout-minutes: 10
     environment: pfarma-ci-trusted
     env:
-      EXPECTED_HIVE_SHA: '909a42526132d9b74c737707d7bde785949691e1'
+      EXPECTED_HIVE_SHA: '54ea4b079263a8e59a9dff52cc53b134abbe9964'
       EXPECTED_BASE_SHA: '6dc39d638c1c51a75d16add027a13b86c1addedf'
     steps:
       - name: Check out exact private candidate over authenticated HTTPS
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: '909a42526132d9b74c737707d7bde785949691e1'
+          ref: '54ea4b079263a8e59a9dff52cc53b134abbe9964'
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           path: private-hive
           persist-credentials: false
@@ -43,25 +43,16 @@ jobs:
           git merge-base --is-ancestor "$EXPECTED_BASE_SHA" HEAD
           git diff --name-only "$EXPECTED_BASE_SHA"...HEAD | LC_ALL=C sort > "$RUNNER_TEMP/f7-changes"
           printf '%s\n' \
-            ".github/workflows/f7-recovery-source-qualification.yml" \
-            ".github/workflows/f7-relay-diagnostics-source.yml" \
-            ".github/workflows/queen-s12-owner-seven-day-source-ci.yml" \
             "cloudflare/functions/_lib/convergence-family-runtime.js" \
-            "cloudflare/functions/_lib/f7-family-activation-preflight.js" \
-            "cloudflare/functions/api/queen-owner-seven-day-mandate.js" \
-            "ops/queen/governance/F7_EXPERIMENTAL_QUALIFICATION.strategy.v2.json" \
-            "ops/queen/governance/F7_RECOVERY_EVIDENCE.3737.candidate.json" \
             "ops/queen/s12/convergence-owner-mandate.mjs" \
             "ops/queen/s12/f7-authenticated-disposition.mjs" \
             "ops/queen/s12/f7-authenticated-disposition.test.mjs" \
             "ops/queen/s12/f7-recovery-admission-preflight.mjs" \
             "ops/queen/s12/f7-recovery-admission-preflight.test.mjs" \
             "ops/queen/s12/f7-recovery-engine.test.mjs" \
-            "ops/queen/s12/f7-recovery-github-evidence.mjs" \
-            "ops/queen/s12/f7-recovery-github-evidence.test.mjs" \
             "ops/queen/s12/f7-recovery-lifecycle.experiment.test.mjs" \
-            "ops/queen/s12/f7-recovery-relay-evidence.mjs" \
-            "ops/queen/s12/f7-recovery-relay-evidence.test.mjs" \
+            "ops/queen/s12/f7-recovery-review-pipeline.mjs" \
+            "ops/queen/s12/f7-recovery-review-pipeline.test.mjs" \
             "ops/queen/s14/f7-family-owner-relay.mjs" \
             "ops/queen/s14/f7-family-relay-diagnostics.test.mjs" \
             "ops/queen/visibility-clock-contract.mjs" \
@@ -73,7 +64,7 @@ jobs:
           fi
           mkdir -p "$RUNNER_TEMP/f7-clean-home"
           sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --version
-          echo 'EXACT_SOURCE_SCOPE_24=PASS'
+          echo 'EXACT_SOURCE_SCOPE_15=PASS'
       - name: F7 recovery source qualification
         if: always() && steps.scope.outcome == 'success'
         shell: bash
@@ -81,7 +72,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/f7-recovery.log"
-          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --test ops/queen/s12/f7-recovery-engine.test.mjs ops/queen/s12/f7-recovery-lifecycle.experiment.test.mjs ops/queen/s12/f7-recovery-admission-preflight.test.mjs ops/queen/s12/f7-recovery-github-evidence.test.mjs ops/queen/s12/f7-recovery-relay-evidence.test.mjs ops/queen/s12/f7-authenticated-disposition.test.mjs > "$log" 2>&1; then
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --test ops/queen/s12/f7-recovery-engine.test.mjs ops/queen/s12/f7-recovery-lifecycle.experiment.test.mjs ops/queen/s12/f7-recovery-admission-preflight.test.mjs ops/queen/s12/f7-authenticated-disposition.test.mjs ops/queen/s12/f7-recovery-review-pipeline.test.mjs ops/queen/s12/f7-operational-disposition.test.mjs ops/queen/s12/tests/convergence-owner-mandate.test.mjs ops/queen/s12/tests/f7-family-transition.test.mjs ops/queen/s12/tests/f7-revoked-family-review.test.mjs ops/queen/s12/tests/f7-post-revocation-supervision.test.mjs ops/queen/s12/tests/f7-family-orphan-recovery.test.mjs ops/queen/s12/tests/f7-family-terminal-admission.test.mjs ops/queen/cognitive/tests/f7-family-planning.test.mjs ops/queen/cognitive/tests/portfolio-planner.test.mjs ops/queen/memory/convergence-feedback.test.mjs > "$log" 2>&1; then
             grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
             echo 'RECOVERY_SOURCE=PASS'
           else
@@ -95,7 +86,7 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/f7-diagnostics.log"
-          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" bash -c 'node --check ops/queen/s14/f7-family-owner-relay.mjs && node --test ops/queen/s14/f7-family-relay-diagnostics.test.mjs' > "$log" 2>&1; then
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" bash -c 'node --check ops/queen/s14/f7-family-owner-relay.mjs && node --test ops/queen/s14/f7-family-relay-diagnostics.test.mjs ops/queen/s14/tests/f7-family-owner-relay.test.mjs ops/queen/s14/tests/f7-family-archive-slot.test.mjs ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs ops/queen/s14/tests/f7-family-archive-size.acceptance.test.mjs' > "$log" 2>&1; then
             grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
             echo 'DIAGNOSTICS_SOURCE=PASS'
           else
@@ -153,7 +144,7 @@ jobs:
       CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
       GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-      CANDIDATE_SHA: '909a42526132d9b74c737707d7bde785949691e1'
+      CANDIDATE_SHA: '54ea4b079263a8e59a9dff52cc53b134abbe9964'
     steps:
       - name: Observe production source and canonical provider status without mutation
         shell: bash
