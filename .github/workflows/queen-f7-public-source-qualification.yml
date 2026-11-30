@@ -17,14 +17,14 @@ jobs:
     timeout-minutes: 10
     environment: pfarma-ci-trusted
     env:
-      EXPECTED_HIVE_SHA: '3f4605c252112b2d524ca7a14a432e5fd02178d4'
+      EXPECTED_HIVE_SHA: '95a47abc2328544ec885a27154f9df9aa7fb8898'
       EXPECTED_BASE_SHA: '6dc39d638c1c51a75d16add027a13b86c1addedf'
     steps:
       - name: Check out exact private candidate over authenticated HTTPS
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: '3f4605c252112b2d524ca7a14a432e5fd02178d4'
+          ref: '95a47abc2328544ec885a27154f9df9aa7fb8898'
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           path: private-hive
           persist-credentials: false
@@ -182,7 +182,7 @@ jobs:
       CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
       GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-      CANDIDATE_SHA: '3f4605c252112b2d524ca7a14a432e5fd02178d4'
+      CANDIDATE_SHA: '95a47abc2328544ec885a27154f9df9aa7fb8898'
     steps:
       - name: Observe production source and canonical provider status without mutation
         shell: bash
