@@ -1,8 +1,6 @@
 name: Queen F7 exact preview readback
+# Retained historical diagnostic; opt-in only, never on a source push.
 on:
-  push:
-    branches: [main]
-    paths: ['.github/workflows/queen-f7-preview-readback.yml']
   workflow_dispatch:
 permissions:
   contents: read
