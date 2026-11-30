@@ -17,18 +17,27 @@ jobs:
     timeout-minutes: 10
     environment: pfarma-ci-trusted
     env:
-      EXPECTED_HIVE_SHA: '54ea4b079263a8e59a9dff52cc53b134abbe9964'
+      EXPECTED_HIVE_SHA: 'e41d9cdfbf58bba0f9378c293f602166e45f4963'
       EXPECTED_BASE_SHA: '6dc39d638c1c51a75d16add027a13b86c1addedf'
     steps:
       - name: Check out exact private candidate over authenticated HTTPS
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: '54ea4b079263a8e59a9dff52cc53b134abbe9964'
+          ref: 'e41d9cdfbf58bba0f9378c293f602166e45f4963'
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           path: private-hive
           persist-credentials: false
           fetch-depth: 0
+      - name: Check out exact Family reference source for offline acceptance
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: giovannifidel-collab/family-cloud
+          ref: 'f9edfc48dc48f76264d8c587aed765d950b18d81'
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          path: private-family
+          persist-credentials: false
+          fetch-depth: 1
       - name: Set up Node 22
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -55,6 +64,7 @@ jobs:
             "ops/queen/s12/f7-recovery-review-pipeline.test.mjs" \
             "ops/queen/s14/f7-family-owner-relay.mjs" \
             "ops/queen/s14/f7-family-relay-diagnostics.test.mjs" \
+            "ops/queen/s14/tests/f7-family-owner-relay.test.mjs" \
             "ops/queen/visibility-clock-contract.mjs" \
             "ops/queen/visibility-clock-contract.test.mjs" \
             "ops/queen/visibility-guardian.mjs" | LC_ALL=C sort > "$RUNNER_TEMP/f7-expected"
@@ -62,9 +72,14 @@ jobs:
           if git config --local --get-regexp 'http\..*extraheader|credential\.' >/dev/null 2>&1; then
             echo 'Persistent checkout authentication detected'; exit 1
           fi
+          test "$(git -C ../private-family rev-parse HEAD)" = 'f9edfc48dc48f76264d8c587aed765d950b18d81'
+          test "$(git -C ../private-family hash-object packages/media/src/archive-import.ts)" = 'be5a02213342fce25f08f7ffa2600e41c627e8cc'
+          if git -C ../private-family config --local --get-regexp 'http\..*extraheader|credential\.' >/dev/null 2>&1; then
+            echo 'Persistent Family checkout authentication detected'; exit 1
+          fi
           mkdir -p "$RUNNER_TEMP/f7-clean-home"
           sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" node --version
-          echo 'EXACT_SOURCE_SCOPE_15=PASS'
+          echo 'EXACT_SOURCE_SCOPE_16=PASS'
       - name: F7 recovery source qualification
         if: always() && steps.scope.outcome == 'success'
         shell: bash
@@ -86,12 +101,29 @@ jobs:
         run: |
           set -euo pipefail
           log="$RUNNER_TEMP/f7-diagnostics.log"
-          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" bash -c 'node --check ops/queen/s14/f7-family-owner-relay.mjs && node --test ops/queen/s14/f7-family-relay-diagnostics.test.mjs ops/queen/s14/tests/f7-family-owner-relay.test.mjs ops/queen/s14/tests/f7-family-archive-slot.test.mjs ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs ops/queen/s14/tests/f7-family-archive-size.acceptance.test.mjs' > "$log" 2>&1; then
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" bash -c 'node --check ops/queen/s14/f7-family-owner-relay.mjs && node --test ops/queen/s14/f7-family-relay-diagnostics.test.mjs ops/queen/s14/tests/f7-family-owner-relay.test.mjs ops/queen/s14/tests/f7-family-archive-slot.test.mjs ops/queen/s14/tests/f7-family-reserved-test-input.test.mjs' > "$log" 2>&1; then
             grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
             echo 'DIAGNOSTICS_SOURCE=PASS'
           else
             grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
             echo 'DIAGNOSTICS_SOURCE=FAIL'; exit 1
+          fi
+      - name: Family exact reference acceptance (offline, not Queen-generated)
+        if: always() && steps.scope.outcome == 'success'
+        shell: bash
+        working-directory: private-hive
+        run: |
+          set -euo pipefail
+          source_file="$GITHUB_WORKSPACE/private-family/packages/media/src/archive-import.ts"
+          target_file="$RUNNER_TEMP/f7-clean-home/archive-import.ts"
+          log="$RUNNER_TEMP/f7-family-reference.log"
+          sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" SOURCE_FILE="$source_file" TARGET_FILE="$target_file" node --input-type=module -e 'import {readFileSync,writeFileSync} from "node:fs"; import {buildFamilyArchiveCandidate} from "./ops/queen/s14/f7-family-archive-slot.mjs"; const original=readFileSync(process.env.SOURCE_FILE,"utf8"); const candidate=buildFamilyArchiveCandidate(original,"!Number.isSafeInteger(entry.size) || entry.size < 0"); if(!candidate||candidate===original)throw Error("reference candidate rejected"); writeFileSync(process.env.TARGET_FILE,candidate,{flag:"wx",mode:0o600});'
+          if sudo -n unshare --net -- runuser -u "$(id -un)" -- env -i PATH="$PATH" HOME="$RUNNER_TEMP/f7-clean-home" FC_S2_SOURCE="$target_file" node --experimental-transform-types --test ops/queen/s14/tests/f7-family-archive-size.acceptance.test.mjs > "$log" 2>&1; then
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'FAMILY_REFERENCE_ACCEPTANCE=PASS'
+          else
+            grep -E '^# (tests|pass|fail) [0-9]+$' "$log" || true
+            echo 'FAMILY_REFERENCE_ACCEPTANCE=FAIL'; exit 1
           fi
       - name: S12 bounded Owner mandate source
         if: always() && steps.scope.outcome == 'success'
@@ -129,8 +161,8 @@ jobs:
         if: always()
         shell: bash
         run: |
-          rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$RUNNER_TEMP/f7-clean-home"
-          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log" "$RUNNER_TEMP/f7-guardian-tests.log"
+          rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$GITHUB_WORKSPACE/private-family" "$RUNNER_TEMP/f7-clean-home"
+          rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log" "$RUNNER_TEMP/f7-guardian-tests.log" "$RUNNER_TEMP/f7-family-reference.log"
           echo 'No private source or test logs uploaded; no deployment or mandate activation.'
 
   observe-current-pages:
@@ -144,7 +176,7 @@ jobs:
       CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
       GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-      CANDIDATE_SHA: '54ea4b079263a8e59a9dff52cc53b134abbe9964'
+      CANDIDATE_SHA: 'e41d9cdfbf58bba0f9378c293f602166e45f4963'
     steps:
       - name: Observe production source and canonical provider status without mutation
         shell: bash
