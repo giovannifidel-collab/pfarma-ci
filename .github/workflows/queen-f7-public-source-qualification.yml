@@ -141,3 +141,73 @@ jobs:
           rm -rf -- "$GITHUB_WORKSPACE/private-hive" "$RUNNER_TEMP/f7-clean-home"
           rm -f -- "$RUNNER_TEMP/f7-changes" "$RUNNER_TEMP/f7-expected" "$RUNNER_TEMP/f7-recovery.log" "$RUNNER_TEMP/f7-diagnostics.log" "$RUNNER_TEMP/f7-s12.log" "$RUNNER_TEMP/f7-guardian.log" "$RUNNER_TEMP/f7-guardian-tests.log"
           echo 'No private source or test logs uploaded; no deployment or mandate activation.'
+
+  observe-current-pages:
+    name: F7 current canonical Pages readback (observation only)
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: pfarma-ci-trusted
+    permissions: {contents: read}
+    env:
+      CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+      GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+      CANDIDATE_SHA: '1895fcf88c5b75180209f5aedad1e338d85345b6'
+    steps:
+      - name: Observe production source and canonical provider status without mutation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json,os,re,urllib.request,urllib.error,subprocess
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs):return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def report(status):
+              print('F7_PAGES_OBSERVATION='+status)
+              print('F7_PAGES_OBSERVATION_NO_RELEASE_AUTHORITY=TRUE')
+          def get(path,token):
+              try:
+                  q=urllib.request.Request('https://api.cloudflare.com/client/v4'+path,method='GET',headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+                  with opener.open(q,timeout=12) as res:
+                      raw=res.read(2000001)
+                      if len(raw)>2000000:return None
+                      out=json.loads(raw)
+                      return out if out.get('success') is True else None
+              except Exception:return None
+          sha=os.environ['CANDIDATE_SHA']
+          try:
+              main=subprocess.check_output(['gh','api','repos/giovannifidel-collab/hive-alveare/branches/main','--jq','.commit.sha'],stderr=subprocess.DEVNULL,text=True,timeout=20).strip()
+              if not re.fullmatch('[a-f0-9]{40}',main):raise ValueError()
+          except Exception:
+              report('DENY_HIVE_MAIN_READ_UNAVAILABLE');raise SystemExit(0)
+          print('F7_MAIN_MATCHES_CANDIDATE='+str(main==sha).upper())
+          tokens=[x for x in [os.getenv('CF_PRIMARY'),os.getenv('CF_SECONDARY')] if x]
+          if not tokens:
+              report('DENY_PROVIDER_READ_CREDENTIAL_UNAVAILABLE');raise SystemExit(0)
+          verified=[]
+          for token in tokens:
+              result=get('/accounts?per_page=50',token)
+              if not result or not isinstance(result.get('result'),list):continue
+              accounts=result['result']; info=result.get('result_info') or {}
+              if len(accounts)>=50 or info.get('total_pages',1)!=1:continue
+              matches=[]
+              for account in accounts:
+                  aid=account.get('id','')
+                  if not isinstance(aid,str) or not re.fullmatch('[a-f0-9]{32}',aid):continue
+                  obj=get('/accounts/'+aid+'/pages/projects/hive-alveare',token)
+                  if obj and isinstance(obj.get('result'),dict) and obj['result'].get('name')=='hive-alveare':matches.append((aid,obj['result']))
+              if len(matches)==1:verified.append(matches[0])
+          if not verified or len({a for a,p in verified})!=1:
+              report('DENY_UNIQUE_PROVIDER_PROJECT_UNVERIFIED');raise SystemExit(0)
+          p=verified[-1][1]; src=p.get('source') or {}; cfg=src.get('config') or {}
+          source=src.get('type')=='github' and cfg.get('owner')=='giovannifidel-collab' and cfg.get('repo_name')=='hive-alveare' and cfg.get('production_branch')=='main'
+          d=p.get('canonical_deployment') or {}; stage=d.get('latest_stage') or {}; md=(d.get('deployment_trigger') or {}).get('metadata') or {}
+          canonical=d.get('environment')=='production' and stage.get('name')=='deploy' and stage.get('status')=='success' and md.get('branch')=='main' and bool(re.fullmatch('[a-f0-9]{40}',str(md.get('commit_hash',''))))
+          print('F7_PAGES_SOURCE_CONFIG_VERIFIED='+str(source).upper())
+          print('F7_PAGES_CANONICAL_SUCCESS_VERIFIED='+str(canonical).upper())
+          print('F7_PAGES_CANONICAL_MATCHES_MAIN='+str(source and canonical and md.get('commit_hash')==main).upper())
+          print('F7_PAGES_CANONICAL_MATCHES_CANDIDATE='+str(source and canonical and md.get('commit_hash')==sha).upper())
+          report('OBSERVED' if source and canonical else 'DENY_CANONICAL_SOURCE_UNVERIFIED')
+          PY
