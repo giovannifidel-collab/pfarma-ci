@@ -1,12 +1,15 @@
 name: Queen F7 exact preview readback
-# Retained historical diagnostic; opt-in only, never on a source push.
+# Read-only qualification of PR180. Never changes bindings or invokes an execution route.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/queen-f7-preview-readback.yml']
 permissions:
   contents: read
 jobs:
   preview-readback:
-    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: pfarma-ci-trusted
@@ -15,93 +18,103 @@ jobs:
       CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
       CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-      CANDIDATE_SHA: '1895fcf88c5b75180209f5aedad1e338d85345b6'
+      CANDIDATE_SHA: '96099502c463b81ce6f0f9ab24f446711110f4c9'
     steps:
-      - name: Verify exact provider preview and observe authenticated preflight without mutation
+      - name: Verify provider preview and observe authenticated preflight without mutation
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           python3 - <<'PY'
-          import json,os,urllib.request,urllib.error
+          import json, os, re, subprocess, tempfile, pathlib, urllib.request, urllib.error
           class NoRedirect(urllib.request.HTTPRedirectHandler):
-              def redirect_request(self,*args,**kwargs):return None
+              def redirect_request(self,*args,**kwargs): return None
           opener=urllib.request.build_opener(NoRedirect())
-          def get(url,headers):
-              try:
-                  q=urllib.request.Request(url,method='GET',headers=headers)
-                  with opener.open(q,timeout=25) as res:
-                      raw=res.read(1000001)
-                      if len(raw)>1000000:return res.status,None
-                      return res.status,json.loads(raw)
-              except urllib.error.HTTPError as e:return e.code,None
-              except Exception:return 0,None
-          def marker(name,value):
-              print(name+'='+str(value).upper())
           account='6f6de52331e398c395d3de97c83011cd'
-          deployment='aafe8582-c1d2-49de-bc57-35679fd1a202'
-          preview='https://aafe8582.hive-alveare.pages.dev'
-          path='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/hive-alveare/deployments/'+deployment
-          verified=False
-          for token in [os.getenv('CF_PRIMARY'),os.getenv('CF_SECONDARY')]:
+          root='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/hive-alveare'
+          sha=os.environ['CANDIDATE_SHA']
+          def marker(name,value):
+              print(name+'='+str(value).upper(),flush=True)
+          def stop(reason):
+              marker('F7_PREVIEW_RUNTIME_OBSERVATION',reason)
+              raise SystemExit(1)
+          def get(url,token):
+              try:
+                  q=urllib.request.Request(url,method='GET',headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+                  with opener.open(q,timeout=18) as res:
+                      raw=res.read(4000001)
+                      if len(raw)>4000000:return None
+                      o=json.loads(raw)
+                      return o if isinstance(o,dict) and o.get('success') is True else None
+              except Exception:return None
+          def exact(d):
+              if not isinstance(d,dict):return False
+              md=(d.get('deployment_trigger') or {}).get('metadata') or {}
+              stage=d.get('latest_stage') or {}
+              did=d.get('id','')
+              return (isinstance(did,str) and re.fullmatch('[a-f0-9-]{36}',did) is not None
+                  and d.get('environment')=='preview' and stage.get('name')=='deploy'
+                  and stage.get('status')=='success' and md.get('commit_hash')==sha
+                  and md.get('branch')=='fix/f7-pages-readback'
+                  and d.get('url')=='https://'+did[:8]+'.hive-alveare.pages.dev')
+          d=None
+          project=None
+          for token in (os.getenv('CF_PRIMARY'),os.getenv('CF_SECONDARY')):
               if not token:continue
-              status,o=get(path,{'Authorization':'Bearer '+token,'Accept':'application/json'})
-              if status!=200 or not isinstance(o,dict) or o.get('success') is not True:continue
-              d=o.get('result') or {};md=(d.get('deployment_trigger') or {}).get('metadata') or {};stage=d.get('latest_stage') or {}
-              if d.get('id')==deployment and d.get('environment')=='preview' and stage.get('name')=='deploy' and stage.get('status')=='success' and md.get('commit_hash')==os.environ['CANDIDATE_SHA'] and d.get('url')==preview:
-                  verified=True;break
-          marker('F7_EXACT_PREVIEW_PROVIDER_VERIFIED',verified)
-          if not verified:
-              marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_UNVERIFIED_PROVIDER');raise SystemExit(0)
+              obj=get(root,token)
+              if not obj:continue
+              p=obj.get('result') or {}
+              source=p.get('source') or {}
+              cfg=source.get('config') or {}
+              if p.get('name')!='hive-alveare' or source.get('type')!='github' or cfg.get('owner')!='giovannifidel-collab' or cfg.get('repo_name')!='hive-alveare' or cfg.get('production_branch')!='main':continue
+              o=get(root+'/deployments?env=preview&per_page=25',token)
+              if not o or not isinstance(o.get('result'),list):continue
+              matches=[x for x in o['result'] if exact(x)]
+              if len(matches)!=1:continue
+              detail=get(root+'/deployments/'+matches[0]['id'],token)
+              if detail and exact(detail.get('result')) and detail['result']['id']==matches[0]['id']:
+                  d=detail['result'];project=p;break
+          marker('F7_EXACT_PREVIEW_PROVIDER_VERIFIED',d is not None)
+          if d is None:stop('DENY_EXACT_PREVIEW_UNVERIFIED')
+          marker('F7_PREVIEW_DEPLOYMENT_ID',d['id'])
+          marker('F7_PREVIEW_SHA',sha)
+          def inspect(label,variables):
+              marker(label+'_METADATA_AVAILABLE',isinstance(variables,dict))
+              if not isinstance(variables,dict):return
+              a=variables.get('F7_CF_ACCOUNT_ID');t=variables.get('F7_CF_PAGES_READ_TOKEN')
+              marker(label+'_ACCOUNT_ID_CORRECT',isinstance(a,dict) and a.get('type')=='plain_text' and a.get('value')==account)
+              marker(label+'_TOKEN_ENCRYPTED',isinstance(t,dict) and t.get('type')=='secret_text')
+          inspect('F7_PREVIEW_CONFIG',(project.get('deployment_configs') or {}).get('preview',{}).get('env_vars'))
+          inspect('F7_PREVIEW_DEPLOYED',d.get('env_vars'))
           a=os.getenv('CF_ACCESS_CLIENT_ID');b=os.getenv('CF_ACCESS_CLIENT_SECRET')
-          if not a or not b:
-              marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_ACCESS_BINDING_MISSING');raise SystemExit(0)
-          # Use the established S1 curl transport, same service identity, fixed GET paths.
-          import subprocess,tempfile,pathlib
+          if not a or not b:stop('DENY_ACCESS_BINDING_MISSING')
           route='/api/queen-owner-seven-day-mandate?view=f7-preflight'
-          def probe(url):
+          def probe(base):
               with tempfile.TemporaryDirectory() as tmp:
                   dest=pathlib.Path(tmp,'response')
-                  result=subprocess.run(['curl','--silent','--show-error','--max-time','25','--proto','=https','--max-redirs','0','--max-filesize','1000000','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+a,'-H','CF-Access-Client-Secret: '+b,'-H','Accept: application/json',url],capture_output=True,text=True)
+                  result=subprocess.run(['curl','--silent','--show-error','--max-time','35','--proto','=https','--max-redirs','0','--max-filesize','1000000','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+a,'-H','CF-Access-Client-Secret: '+b,'-H','Accept: application/json',base+route],capture_output=True,text=True)
                   code=result.stdout.strip()
                   status=int(code) if result.returncode==0 and code.isdigit() and len(code)==3 else 0
                   try:data=json.loads(dest.read_bytes())
-                  except Exception:data=None
+                  except Exception:data={}
                   return status,data if isinstance(data,dict) else {}
-          def report_route(label,status,data):
+          reasons={'deployment_readonly_binding_missing','deployment_observation_unavailable','deployment_transport_unavailable','deployment_auth_denied','deployment_response_invalid','deployment_api_error','deployment_project_unverified','canonical_deployment_unverified','deployment_policy_blob_unverified','deployment_expectations_missing','deployment_readback_unverified','exact_ci_unverified','relay_observation_unavailable','relay_qualification_pin_missing','relay_qualification_source_drift','disposition_unverified','recorded_review_digest_mismatch','reviewed_deployment_binding_unverified'}
+          def report(label,base):
+              status,data=probe(base)
               marker('F7_'+label+'_HTTP',status)
-              marker('F7_'+label+'_API_OK',data.get('ok') is True)
-              marker('F7_'+label+'_EXPECTED_ROUTE',data.get('route')=='f7-family-activation-preflight')
-              marker('F7_'+label+'_NON_AUTHORIZING',data.get('activation_ready') is False and data.get('permission_granted') is False and data.get('project_writes') is False)
-              allowed={'live_readback_unavailable','source_alignment','family_exact_source','family_goal_valid','manual_collision_clear','existing_pr_preserved','reference_ci_verified','no_active_prior_mandate','executor_enrolled','live_activation_certified'}
-              blockers=data.get('blockers')
-              if isinstance(blockers,list):
-                  marker('F7_'+label+'_BLOCKERS',','.join(sorted(set(x for x in blockers if isinstance(x,str) and x in allowed))) or 'NONE')
-                  marker('F7_'+label+'_UNKNOWN_BLOCKER_COUNT',sum(not isinstance(x,str) or x not in allowed for x in blockers))
-              gates=data.get('gates')
-              if isinstance(gates,dict):
-                  for name in sorted(allowed & gates.keys()):
-                      marker('F7_'+label+'_GATE_'+name,gates[name] is True)
-          health,hd=probe('https://hive-alveare.pages.dev/api/runtime-health')
-          marker('F7_PRODUCTION_HEALTH_HTTP',health)
-          marker('F7_PRODUCTION_HEALTH_OK',hd.get('ok') is True)
-          prod_code,prod=probe('https://hive-alveare.pages.dev'+route)
-          report_route('PRODUCTION',prod_code,prod)
-          status,data=probe(preview+route)
-          report_route('PREVIEW',status,data)
-          if status!=200 or data.get('route')!='f7-family-activation-preflight':
-              marker('F7_PREVIEW_RUNTIME_OBSERVATION','DENY_ROUTE_UNVERIFIED');raise SystemExit(0)
-          review=data.get('recovery_review') or {};admission=data.get('recovery_admission') or {}
-          source=admission.get('source_qualification') or {};deploy=admission.get('deployment_observation') or {}
-          marker('F7_PREVIEW_ROUTE_OK',data.get('ok') is True)
-          marker('F7_PREVIEW_HISTORICAL_REVIEW_OK',review.get('ok') is True)
-          marker('F7_PREVIEW_HAS_RECOVERY_ADMISSION','recovery_admission' in data)
-          marker('F7_PREVIEW_SOURCE_RECEIPT_VERIFIED',source.get('ok') is True)
-          marker('F7_PREVIEW_DEPLOYMENT_OBSERVATION_VERIFIED',deploy.get('ok') is True)
-          marker('F7_PREVIEW_ADMISSION_PRECONDITIONS_VERIFIED',admission.get('ok') is True)
-          marker('F7_PREVIEW_NON_AUTHORIZING',data.get('activation_ready') is False and data.get('permission_granted') is False and data.get('project_writes') is False and data.get('model_calls')==0)
-          allowed={'disposition_unverified','exact_ci_unverified','deployment_readback_unverified','independent_reviewer_unverified','exact_review_unverified','historical_ledger_or_revocation_mismatch','historical_incident_mismatch','version_or_scope_unverified','review_scope_or_evidence_unverified','relay_qualification_pin_missing','relay_qualification_source_drift','relay_run_unverified','relay_observation_unavailable','deployment_readonly_binding_missing','canonical_deployment_unverified','deployment_project_unverified','deployment_observation_unavailable'}
-          for label,obj in [('ADMISSION',admission),('SOURCE',source),('DEPLOYMENT',deploy)]:
-              reason=obj.get('reason')
-              marker('F7_PREVIEW_'+label+'_REASON',reason if isinstance(reason,str) and reason in allowed else 'NONE_OR_OTHER')
+              route_ok=status==200 and data.get('route')=='f7-family-activation-preflight' and data.get('ok') is True
+              marker('F7_'+label+'_ROUTE_OK',route_ok)
+              if not route_ok:return False
+              safe=data.get('activation_ready') is False and data.get('permission_granted') is False and data.get('project_writes') is False and data.get('model_calls')==0
+              marker('F7_'+label+'_NON_AUTHORIZING',safe)
+              if not safe:return False
+              adm=data.get('recovery_admission') or {}
+              for key,obj in [('ADMISSION',adm),('SOURCE',adm.get('source_qualification') or {}),('DEPLOYMENT',adm.get('deployment_observation') or {})]:
+                  reason=obj.get('reason')
+                  marker('F7_'+label+'_'+key+'_OK',obj.get('ok') is True)
+                  marker('F7_'+label+'_'+key+'_REASON',reason if isinstance(reason,str) and (reason in reasons or re.fullmatch('deployment_http_[1-5][0-9]{2}',reason)) else 'NONE_OR_OTHER')
+              marker('F7_'+label+'_SANDBOX_READY',data.get('sandbox_transition_ready') is True)
+              return True
+          report('PRODUCTION','https://hive-alveare.pages.dev')
+          if not report('PREVIEW',d['url']):stop('DENY_AUTHENTICATED_PREVIEW_UNVERIFIED')
           marker('F7_PREVIEW_RUNTIME_OBSERVATION','OBSERVED_READONLY')
           PY
