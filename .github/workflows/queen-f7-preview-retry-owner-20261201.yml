@@ -7,7 +7,7 @@ permissions:
   contents: read
 jobs:
   retry-exact-preview:
-    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && github.run_attempt == 1 && github.event.head_commit.message == 'F7 Owner: one-shot retry of exact PR180 Preview'
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && github.run_attempt == 1 && github.event.head_commit.message == 'F7 Owner one-shot retry of exact PR180 Preview'
     runs-on: ubuntu-latest
     environment: pfarma-ci-trusted
     timeout-minutes: 8
