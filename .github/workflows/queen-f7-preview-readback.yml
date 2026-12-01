@@ -46,16 +46,23 @@ jobs:
                       o=json.loads(raw)
                       return o if isinstance(o,dict) and o.get('success') is True else None
               except Exception:return None
-          def exact(d):
+          from datetime import datetime
+          def identity(d):
               if not isinstance(d,dict):return False
               md=(d.get('deployment_trigger') or {}).get('metadata') or {}
-              stage=d.get('latest_stage') or {}
               did=d.get('id','')
               return (isinstance(did,str) and re.fullmatch('[a-f0-9-]{36}',did) is not None
-                  and d.get('environment')=='preview' and stage.get('name')=='deploy'
-                  and stage.get('status')=='success' and md.get('commit_hash')==sha
+                  and d.get('environment')=='preview' and md.get('commit_hash')==sha
                   and md.get('branch')=='fix/f7-pages-readback'
                   and d.get('url')=='https://'+did[:8]+'.hive-alveare.pages.dev')
+          def exact(d):
+              if not identity(d):return False
+              stage=d.get('latest_stage') or {}
+              return stage.get('name')=='deploy' and stage.get('status')=='success'
+          def timestamp(d):
+              t=datetime.fromisoformat(d['created_on'].replace('Z','+00:00'))
+              if t.tzinfo is None:raise ValueError('missing timezone')
+              return t
           d=None
           project=None
           for token in (os.getenv('CF_PRIMARY'),os.getenv('CF_SECONDARY')):
@@ -68,10 +75,19 @@ jobs:
               if p.get('name')!='hive-alveare' or source.get('type')!='github' or cfg.get('owner')!='giovannifidel-collab' or cfg.get('repo_name')!='hive-alveare' or cfg.get('production_branch')!='main':continue
               o=get(root+'/deployments?env=preview&per_page=25',token)
               if not o or not isinstance(o.get('result'),list):continue
-              matches=[x for x in o['result'] if exact(x)]
-              if len(matches)!=1:continue
-              detail=get(root+'/deployments/'+matches[0]['id'],token)
-              if detail and exact(detail.get('result')) and detail['result']['id']==matches[0]['id']:
+              matches=[x for x in o['result'] if identity(x)]
+              marker('F7_PREVIEW_EXACT_IDENTITY_COUNT',len(matches))
+              if not matches:continue
+              try:
+                  matches.sort(key=timestamp,reverse=True)
+                  if len(matches)>1 and timestamp(matches[0])==timestamp(matches[1]):
+                      marker('F7_PREVIEW_LATEST_AMBIGUOUS',True);continue
+              except (ValueError,TypeError,KeyError,AttributeError):continue
+              latest=matches[0]
+              marker('F7_PREVIEW_LATEST_SUCCESS',exact(latest))
+              if not exact(latest):continue
+              detail=get(root+'/deployments/'+latest['id'],token)
+              if detail and exact(detail.get('result')) and detail['result']['id']==latest['id']:
                   d=detail['result'];project=p;break
           marker('F7_EXACT_PREVIEW_PROVIDER_VERIFIED',d is not None)
           if d is None:stop('DENY_EXACT_PREVIEW_UNVERIFIED')
