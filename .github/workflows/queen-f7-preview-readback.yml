@@ -96,6 +96,8 @@ jobs:
           def inspect(label,variables):
               marker(label+'_METADATA_AVAILABLE',isinstance(variables,dict))
               if not isinstance(variables,dict):return
+              for name in ('HIVE_GITHUB_DISPATCH_TOKEN','HIVE_DATA_API_URL'):
+                  marker(label+'_'+name+'_PRESENT',isinstance(variables.get(name),dict))
               a=variables.get('F7_CF_ACCOUNT_ID');t=variables.get('F7_CF_PAGES_READ_TOKEN')
               marker(label+'_ACCOUNT_ID_CORRECT',isinstance(a,dict) and a.get('type')=='plain_text' and a.get('value')==account)
               marker(label+'_TOKEN_ENCRYPTED',isinstance(t,dict) and t.get('type')=='secret_text')
