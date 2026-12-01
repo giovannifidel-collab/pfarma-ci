@@ -110,8 +110,12 @@ jobs:
                   result=subprocess.run(['curl','--silent','--show-error','--max-time','35','--proto','=https','--max-redirs','0','--max-filesize','1000000','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+a,'-H','CF-Access-Client-Secret: '+b,'-H','Accept: application/json',base+route],capture_output=True,text=True)
                   code=result.stdout.strip()
                   status=int(code) if result.returncode==0 and code.isdigit() and len(code)==3 else 0
-                  try:data=json.loads(dest.read_bytes())
-                  except Exception:data={}
+                  try:
+                      raw=dest.read_bytes()
+                      data=json.loads(raw)
+                  except (ValueError,OSError):
+                      data={}
+                      marker('F7_PROBE_BODY_KIND','HTML' if dest.is_file() and dest.read_bytes().lstrip().lower().startswith((b'<!doctype html',b'<html')) else 'NON_JSON')
                   return status,data if isinstance(data,dict) else {}
           reasons={'deployment_readonly_binding_missing','deployment_observation_unavailable','deployment_transport_unavailable','deployment_auth_denied','deployment_response_invalid','deployment_api_error','deployment_project_unverified','canonical_deployment_unverified','deployment_policy_blob_unverified','deployment_expectations_missing','deployment_readback_unverified','exact_ci_unverified','relay_observation_unavailable','relay_qualification_pin_missing','relay_qualification_source_drift','disposition_unverified','recorded_review_digest_mismatch','reviewed_deployment_binding_unverified'}
           def report(label,base):
@@ -119,7 +123,10 @@ jobs:
               marker('F7_'+label+'_HTTP',status)
               route_ok=status==200 and data.get('route')=='f7-family-activation-preflight' and data.get('ok') is True
               marker('F7_'+label+'_ROUTE_OK',route_ok)
-              if not route_ok:return False
+              if not route_ok:
+                  marker('F7_'+label+'_EXPECTED_ROUTE',data.get('route')=='f7-family-activation-preflight')
+                  marker('F7_'+label+'_LIVE_READBACK_UNAVAILABLE','live_readback_unavailable' in (data.get('blockers') or []))
+                  return False
               safe=data.get('activation_ready') is False and data.get('permission_granted') is False and data.get('project_writes') is False and data.get('model_calls')==0
               marker('F7_'+label+'_NON_AUTHORIZING',safe)
               if not safe:return False
