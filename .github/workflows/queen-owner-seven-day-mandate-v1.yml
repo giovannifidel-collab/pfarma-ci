@@ -28,6 +28,10 @@ on:
         type: string
         required: false
         default: ''
+      recover_f7_once:
+        description: 'Owner: attest incident 3737 disposition and run one reviewed Family sandbox on merge 5a2474c; no publication'
+        type: boolean
+        default: false
       approve_f7_family_transition:
         description: 'Owner: transition completed Field mandate 46213984836 to exact Family archive-size sandbox only; preserve old receipt, budget and global manual lock; no PR publication, release or paid fallback'
         type: boolean
@@ -95,8 +99,8 @@ jobs:
           import pathlib, os, subprocess, tempfile
           source=pathlib.Path('.github/workflows/queen-owner-seven-day-mandate-v1.yml').read_text()
           section=source.split('\n  record-f7-disposition:\n',1)[1]
-          assert "if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition == true" in section
-          assert "if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition != true" in source
+          assert "if: github.event_name == 'workflow_dispatch' && (inputs.record_f7_recovery_disposition == true || inputs.recover_f7_once == true)" in section
+          assert "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition != true && ((inputs.recover_f7_once && needs.record-f7-disposition.result == 'success') || (!inputs.recover_f7_once && needs.record-f7-disposition.result == 'skipped'))" in source
           assert section.count("method:'POST'")==1
           assert "action:'record-f7-recovery-disposition'" in section
           assert 'transition-family-convergence' not in section and 'generate-family-sandbox' not in section
@@ -140,7 +144,8 @@ jobs:
           print('F7_DISPOSITION_SOURCE_SYNTAX_AND_16_ISOLATED_CASES=PASS')
           PY
   sign-owner:
-    if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition != true
+    needs: record-f7-disposition
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition != true && ((inputs.recover_f7_once && needs.record-f7-disposition.result == 'success') || (!inputs.recover_f7_once && needs.record-f7-disposition.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 18
     environment: pfarma-ci-trusted
@@ -152,7 +157,8 @@ jobs:
       OWNER_APPROVE: ${{ inputs.approve_seven_day_owner_mandate }}
       OWNER_REVOKE: ${{ inputs.revoke_existing_mandate }}
       CONVERGENCE_APPROVE: ${{ inputs.approve_convergence_mandate }}
-      F7_APPROVE: ${{ inputs.approve_f7_family_transition }}
+      F7_APPROVE: ${{ inputs.approve_f7_family_transition || inputs.recover_f7_once }}
+      F7_PRIOR: ${{ inputs.recover_f7_once && '46286404671' || '46213984836' }}
       CONVERGENCE_REVOKE: ${{ inputs.revoke_convergence_mandate }}
       OWNER_REVOKED_RUN: ${{ inputs.existing_owner_run_id }}
     steps:
@@ -182,7 +188,7 @@ jobs:
             echo "CONVERGENCE_HIVE_SHA=$hive_sha" >> "$GITHUB_ENV"
             # Fail closed until the independent live verifier certifies this exact transition.
             status="$(curl --fail --silent --show-error --max-time 30 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=f7-preflight')"
-            jq -e --arg sha "$hive_sha" '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha==$sha and .sandbox_transition_ready==true and .permission_granted==false and .project_writes==false and .publication_authorized==false and .prior_owner_run_id==46213984836 and (.sandbox_readiness_sha256|test("^[a-f0-9]{64}$"))' <<<"$status" >/dev/null || { echo F7_OWNER_TRANSITION_NOT_READY; exit 5; }
+            jq -e --argjson prior "$F7_PRIOR" --arg sha "$hive_sha" '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha==$sha and .sandbox_transition_ready==true and .permission_granted==false and .project_writes==false and .publication_authorized==false and .prior_owner_run_id==$prior and (.sandbox_readiness_sha256|test("^[a-f0-9]{64}$"))' <<<"$status" >/dev/null || { echo F7_OWNER_TRANSITION_NOT_READY; exit 5; }
             echo "F7_READINESS_SHA256=$(jq -r .sandbox_readiness_sha256 <<<"$status")" >> "$GITHUB_ENV"
           elif [ "$CONVERGENCE_APPROVE" = true ] || [ "$CONVERGENCE_REVOKE" = true ]; then
             policy_blob="$(gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s12/convergence-owner-mandate.mjs?ref=$hive_sha" --jq .sha)"
@@ -208,7 +214,7 @@ jobs:
           fi
           echo S12_7DAY_OWNER_SOURCE_AND_ACCESS_GATE=PASS
       - name: Checkout exact private HIVE for Family transition
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
@@ -217,7 +223,7 @@ jobs:
           persist-credentials: false
           path: private-hive
       - name: Checkout exact Family source without persisted credentials
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/family-cloud
@@ -226,7 +232,7 @@ jobs:
           persist-credentials: false
           path: family-source
       - name: Verify exact Family ref and install isolated test dependencies
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         run: |
           set -euo pipefail
@@ -237,7 +243,7 @@ jobs:
           test "$(gh api repos/giovannifidel-collab/family-cloud/pulls/875 --jq .head.sha)" = 0d2af1c152f094c9344f8f6cac00ee333c39e948
           (cd family-source && env -i PATH="$PATH" HOME="$HOME" npm install --ignore-scripts --no-audit --no-fund --package-lock=false > "$RUNNER_TEMP/f7-family-install.log" 2>&1)
       - name: Independently verify Cloudflare Workers Free plan and current daily neurons
-        if: inputs.approve_convergence_mandate == true || inputs.approve_f7_family_transition == true
+        if: inputs.approve_convergence_mandate == true || (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         env:
           DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -329,7 +335,7 @@ jobs:
           Path(os.environ['RUNNER_TEMP'],'s14-independent-free-quota.json').write_text(json.dumps({'used_neurons':float(metrics),'free_plan_verified':True,'workers_paid_absent':True,'account_verified':True,'analytics_verified':True,'observed_at':datetime.datetime.now(datetime.timezone.utc).isoformat()}))
           PY
       - name: Fresh GitHub OIDC signed seven-day grant or revocation, Neon readback
-        if: inputs.approve_f7_family_transition != true
+        if: inputs.approve_f7_family_transition != true && inputs.recover_f7_once != true
         shell: bash
         run: |
           set -euo pipefail
@@ -612,7 +618,7 @@ jobs:
           console.log('CONVERGENCE_FIELD_ABORTED_SETTLEMENT='+x.decision);
           JS
       - name: Authenticated F7 mandate transition
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         run: |
           set -euo pipefail
@@ -628,25 +634,25 @@ jobs:
           const r=await fetch(u,{redirect:'error',headers:{authorization:'Bearer '+e.ACTIONS_ID_TOKEN_REQUEST_TOKEN}});
           if(!r.ok)throw Error('F7_OIDC_DENIED');
           const token=(await r.json()).value;
-          const response=await fetch('https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2',{method:'POST',redirect:'error',headers:{'content-type':'application/json','CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET,'X-Queen-CI-OIDC':token},body:JSON.stringify({action:'transition-family-convergence',run_id:Number(e.GITHUB_RUN_ID),run_attempt:1,public_sha:e.GITHUB_SHA,expected_owner_run_id:46213984836,approve_days:7,policy_blob_sha:e.CONVERGENCE_POLICY_BLOB,readiness_sha256:e.F7_READINESS_SHA256,objective_id:'functional:family-cloud:packages/media/src/archive-import.ts',quota:JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/s14-independent-free-quota.json','utf8'))})});
+          const response=await fetch('https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?version=2',{method:'POST',redirect:'error',headers:{'content-type':'application/json','CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET,'X-Queen-CI-OIDC':token},body:JSON.stringify({action:'transition-family-convergence',run_id:Number(e.GITHUB_RUN_ID),run_attempt:1,public_sha:e.GITHUB_SHA,expected_owner_run_id:Number(e.F7_PRIOR),approve_days:7,policy_blob_sha:e.CONVERGENCE_POLICY_BLOB,readiness_sha256:e.F7_READINESS_SHA256,objective_id:'functional:family-cloud:packages/media/src/archive-import.ts',quota:JSON.parse(fs.readFileSync(e.RUNNER_TEMP+'/s14-independent-free-quota.json','utf8'))})});
           const x=await response.json().catch(()=>null);
-          if(!response.ok||x?.ok!==true||x.decision!=='AUTHENTICATED_F7_FAMILY_TRANSITION'||x.owner_run_id!==Number(e.GITHUB_RUN_ID)||x.previous_owner_run_id!==46213984836||x.scope!=='F7_EXACT_SANDBOX_ONLY'||x.publication_authorized!==false||x.global_lock_cleared!==false||x.no_auto_merge!==true||x.no_auto_deploy!==true||x.paid_fallback!==false||x.grants_provider_credentials!==false)throw Error('F7_TRANSITION_DENIED');
+          if(!response.ok||x?.ok!==true||x.decision!=='AUTHENTICATED_F7_FAMILY_TRANSITION'||x.owner_run_id!==Number(e.GITHUB_RUN_ID)||x.previous_owner_run_id!==Number(e.F7_PRIOR)||x.scope!=='F7_EXACT_SANDBOX_ONLY'||x.publication_authorized!==false||x.global_lock_cleared!==false||x.no_auto_merge!==true||x.no_auto_deploy!==true||x.paid_fallback!==false||x.grants_provider_credentials!==false)throw Error('F7_TRANSITION_DENIED');
           console.log('F7_OWNER_TRANSITION=AUTHENTICATED');
           JS
       - name: Generate exact reserved Family proposal
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         run: node private-hive/ops/queen/s14/f7-family-owner-relay.mjs generate
       - name: Independently test reserved Family proposal in S14 sandbox
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         run: node private-hive/ops/queen/s14/f7-source-qualification-runner.mjs "$GITHUB_WORKSPACE" reserved-family
       - name: Independently validate reserved Family proposal against whole project
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         run: node private-hive/ops/queen/s14/f7-family-whole-project-reference.mjs "$GITHUB_WORKSPACE" reserved-family
       - name: Persist independent Family terminal receipt under same Owner grant
-        if: inputs.approve_f7_family_transition == true
+        if: (inputs.approve_f7_family_transition == true || inputs.recover_f7_once == true)
         shell: bash
         run: node private-hive/ops/queen/s14/f7-family-owner-relay.mjs settle
       - name: Remove transient Family source and receipts
@@ -657,7 +663,7 @@ jobs:
         run: rm -rf private-hive field-source "$RUNNER_TEMP/s14-independent-free-quota.json" "$RUNNER_TEMP/queen-convergence-field-proposal.json" "$RUNNER_TEMP/queen-convergence-field-test-receipt.json" "$RUNNER_TEMP/queen-convergence-field-terminal.json" "$RUNNER_TEMP/queen-convergence-field-failure.json" "$RUNNER_TEMP/queen-convergence-field-repair-failure.json" "$RUNNER_TEMP/queen-convergence-field-proposal.json.repair"
 
   record-f7-disposition:
-    if: github.event_name == 'workflow_dispatch' && inputs.record_f7_recovery_disposition == true
+    if: github.event_name == 'workflow_dispatch' && (inputs.record_f7_recovery_disposition == true || inputs.recover_f7_once == true)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: pfarma-ci-trusted
@@ -671,8 +677,8 @@ jobs:
       CONVERGENCE_APPROVE: ${{ inputs.approve_convergence_mandate }}
       CONVERGENCE_REVOKE: ${{ inputs.revoke_convergence_mandate }}
       F7_APPROVE: ${{ inputs.approve_f7_family_transition }}
-      F7_EXPECTED_HIVE: ${{ inputs.f7_disposition_hive_sha }}
-      F7_EVIDENCE: ${{ inputs.f7_disposition_evidence_sha256 }}
+      F7_EXPECTED_HIVE: ${{ inputs.recover_f7_once && '5a2474c28ca28de61a46491d41538906560763bc' || inputs.f7_disposition_hive_sha }}
+      F7_EVIDENCE: ${{ inputs.recover_f7_once && '35f2f73ef0edcfaa9d89d770441703eee6ed7db06fba93e5e6b19e84556a918b' || inputs.f7_disposition_evidence_sha256 }}
     steps:
       - name: Require exact single Owner decision and independently attested assessment
         shell: bash
