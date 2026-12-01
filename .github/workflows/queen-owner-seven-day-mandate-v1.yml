@@ -692,11 +692,26 @@ jobs:
           pin="$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')"
           test "$hive" = "$F7_EXPECTED_HIVE"
           test "$pin" = "$hive"
-          candidate="$(gh api repos/giovannifidel-collab/hive-alveare/pulls/176 --jq '.head.sha')"
+          candidate="$(gh api repos/giovannifidel-collab/hive-alveare/pulls/179 --jq '.head.sha')"
           [[ "$candidate" =~ ^[a-f0-9]{40}$ ]]
           policy="$(gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s12/convergence-owner-mandate.mjs?ref=$hive" --jq .sha)"
           [[ "$policy" =~ ^[a-f0-9]{40}$ ]]
-          digest="$(gh api "repos/giovannifidel-collab/hive-alveare/contents/ops/queen/governance/F7_RECOVERY_EVIDENCE.3737.attested.json?ref=$candidate" --jq .content | tr -d '\n' | base64 -d | sha256sum | cut -d ' ' -f1)"
+          review_file="$RUNNER_TEMP/f7-review-pages.json"
+          gh api --paginate --slurp 'repos/giovannifidel-collab/hive-alveare/pulls/179/reviews?per_page=100' > "$review_file"
+          digest="$(python3 - "$review_file" "$candidate" <<'PY'
+          import hashlib, json, re, sys
+          with open(sys.argv[1]) as stream:
+              reviews = [r for page in json.load(stream) for r in page if r['user']['id'] == 322434378 and r['state'] in ('APPROVED','DISMISSED','CHANGES_REQUESTED')]
+          review = max(reviews, key=lambda r: (r['submitted_at'], r['id']))
+          if review['state'] != 'APPROVED' or review['commit_id'] != sys.argv[2]:
+              raise SystemExit('Exact independent approval required')
+          body = review['body'].replace('\r\n','\n')
+          blocks = re.findall(r'^BEGIN F7 ASSESSMENT\n([\s\S]*?)\nEND F7 ASSESSMENT$', body, re.M)
+          if len(blocks) != 1:
+              raise SystemExit('One signed assessment required')
+          print(hashlib.sha256(blocks[0].encode()).hexdigest())
+          PY
+          )"
           test "$digest" = "$F7_EVIDENCE"
           status="$(curl --fail --silent --show-error --max-time 30 -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=f7-preflight')"
           jq -e --arg sha "$hive" '.ok==true and .route=="f7-family-activation-preflight" and .hive_sha==$sha and .prior_owner_run_id==46286404671 and .recovery_review.ok==true and .permission_granted==false and .project_writes==false' <<<"$status" >/dev/null
