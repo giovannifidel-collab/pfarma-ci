@@ -1,0 +1,102 @@
+name: F7 Owner requested exact Preview redeployment (one shot)
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/queen-f7-preview-retry-owner-20261201.yml']
+permissions:
+  contents: read
+jobs:
+  retry-exact-preview:
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.actor_id == '305755860' && github.run_attempt == 1 && github.event.head_commit.message == 'F7 Owner: one-shot retry of exact PR180 Preview'
+    runs-on: ubuntu-latest
+    environment: pfarma-ci-trusted
+    timeout-minutes: 8
+    env:
+      CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+    steps:
+      - name: Retry only the exact existing PR180 Preview through the official API
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error, datetime, time
+          account='6f6de52331e398c395d3de97c83011cd'
+          sha='96099502c463b81ce6f0f9ab24f446711110f4c9'
+          branch='fix/f7-pages-readback'
+          base='https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/hive-alveare'
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          def marker(name,value): print(name+'='+str(value),flush=True)
+          def stop(reason):
+              marker('F7_RETRY_RESULT',reason)
+              raise SystemExit(1)
+          def api(url, token, method='GET'):
+              try:
+                  q=urllib.request.Request(url,method=method,headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+                  with opener.open(q,timeout=25) as res:
+                      raw=res.read(4000001)
+                      if len(raw)>4000000:return res.status,None
+                      try:return res.status,json.loads(raw)
+                      except Exception:return res.status,None
+              except urllib.error.HTTPError as e:return e.code,None
+              except Exception:return 0,None
+          def result(status,obj):
+              return obj.get('result') if 200<=status<300 and isinstance(obj,dict) and obj.get('success') is True else None
+          def exact(d):
+              if not isinstance(d,dict):return False
+              md=(d.get('deployment_trigger') or {}).get('metadata') or {}
+              did=d.get('id')
+              return isinstance(did,str) and re.fullmatch('[a-f0-9-]{36}',did) is not None and d.get('environment')=='preview' and md.get('commit_hash')==sha and md.get('branch')==branch and d.get('url')=='https://'+did[:8]+'.hive-alveare.pages.dev'
+          def ready(d):
+              s=d.get('latest_stage') or {}
+              return s.get('name')=='deploy' and s.get('status')=='success'
+          tokens=list(dict.fromkeys(t for t in (os.getenv('CF_PRIMARY'),os.getenv('CF_SECONDARY')) if t))
+          for token in tokens:
+              p=result(*api(base,token))
+              if not isinstance(p,dict):continue
+              src=p.get('source') or {};cfg=src.get('config') or {}
+              if p.get('name')!='hive-alveare' or src.get('type')!='github' or cfg.get('owner')!='giovannifidel-collab' or cfg.get('repo_name')!='hive-alveare' or cfg.get('production_branch')!='main':continue
+              canonical=p.get('canonical_deployment') or {}
+              if canonical.get('environment')!='production':stop('DENY_PRODUCTION_IDENTITY_UNVERIFIED')
+              if cfg.get('preview_deployment_setting')!='custom' or cfg.get('preview_branch_includes')!=[branch]:stop('DENY_PREVIEW_BRANCH_SCOPE_UNVERIFIED')
+              marker('F7_PREVIEW_BRANCH_SCOPE_VERIFIED',True)
+              rows=result(*api(base+'/deployments?env=preview&per_page=25',token))
+              if not isinstance(rows,list):continue
+              matches=[d for d in rows if exact(d)]
+              if not matches:continue
+              try:
+                  matches.sort(key=lambda d:datetime.datetime.fromisoformat(d['created_on'].replace('Z','+00:00')),reverse=True)
+                  if len(matches)>1 and matches[0]['created_on']==matches[1]['created_on']:stop('DENY_AMBIGUOUS_PREVIEW')
+              except (ValueError,TypeError,KeyError):stop('DENY_PREVIEW_TIMESTAMP')
+              d=result(*api(base+'/deployments/'+matches[0]['id'],token))
+              if not exact(d) or d['id']!=matches[0]['id']:continue
+              if not ready(d):stop('DENY_PREVIEW_NOT_SUCCESSFUL')
+              marker('F7_RETRY_SOURCE_ID',d['id'])
+              marker('F7_RETRY_SOURCE_SHA',sha)
+              marker('F7_RETRY_TARGET','PREVIEW_ONLY')
+              code,o=api(base+'/deployments/'+d['id']+'/retry',token,'POST')
+              marker('F7_RETRY_HTTP',code)
+              if code in (401,403):continue
+              new=result(code,o)
+              if not exact(new):stop('UNKNOWN_OR_DENIED_NO_RETRY')
+              marker('F7_RETRY_NEW_ID',new['id'])
+              marker('F7_RETRY_RESULT','ACCEPTED')
+              for _ in range(20):
+                  n=result(*api(base+'/deployments/'+new['id'],token))
+                  if not exact(n):stop('ACCEPTED_BUT_READBACK_UNVERIFIED')
+                  stage=n.get('latest_stage') or {}
+                  if ready(n):
+                      marker('F7_RETRY_DEPLOYMENT_SUCCESS',True)
+                      pp=result(*api(base,token))
+                      marker('F7_PRODUCTION_UNCHANGED',isinstance(pp,dict) and (pp.get('canonical_deployment') or {}).get('id')==canonical.get('id'))
+                      vs=n.get('env_vars') or {}
+                      for key in ('F7_CF_ACCOUNT_ID','F7_CF_PAGES_READ_TOKEN','HIVE_GITHUB_DISPATCH_TOKEN','HIVE_DATA_API_URL'):
+                          marker('F7_PREVIEW_BINDING_'+key,isinstance(vs.get(key),dict))
+                      raise SystemExit(0)
+                  if stage.get('status') in ('failure','canceled','skipped'):stop('ACCEPTED_BUILD_NOT_SUCCESSFUL')
+                  time.sleep(10)
+              stop('ACCEPTED_BUILD_STILL_RUNNING')
+          stop('NO_EXISTING_AUTHORIZED_RETRY_CREDENTIAL_OR_EXACT_PREVIEW')
+          PY
