@@ -242,3 +242,11 @@ jobs:
           print('F7_PAGES_CANONICAL_MATCHES_CANDIDATE='+str(source and canonical and md.get('commit_hash')==sha).upper())
           report('OBSERVED' if source and canonical else 'DENY_CANONICAL_SOURCE_UNVERIFIED')
           PY
+
+      - name: Read current production Family admission reasons
+        env:
+          ACCESS_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          ACCESS_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          set -eu
+          curl -fsS --max-time 40 -H "CF-Access-Client-Id: $ACCESS_ID" -H "CF-Access-Client-Secret: $ACCESS_SECRET" 'https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=f7-preflight' | jq -c '{ready:.sandbox_transition_ready,history:.recovery_review.ok,admission:.recovery_admission.reason,review:.recovery_admission.github_observation_verified,tree:.recovery_admission.reviewed_tree_binding_verified,deployment:.recovery_admission.deployment_observation.reason,qualification:.recovery_admission.source_qualification.reason} | with_entries(select(.value==null or (.value|type)=="boolean" or (.value|tostring|test("^[a-z_]{1,80}$"))))'
