@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-02T18:19:09.766Z",
+  "generated_at": "2026-12-02T18:19:51.638Z",
   "state_fingerprint": "398ba448ab24b428ae76b3ec84e22c804c17a3fd9181daa39306aeaa88a47505",
   "policy": "authoritative-source-first",
   "privacy": "sanitized allowlist; gio-OS private source never materialized in global HIVE sync; no credentials or user data published",
@@ -220,7 +220,7 @@
         "ref": "main",
         "available": true,
         "sha": "bae614aca1e9c25a146962333c716ecaa6c0b22e",
-        "observed_at": "2026-12-02T18:19:09.766Z",
+        "observed_at": "2026-12-02T18:19:51.638Z",
         "version": "9.14.0",
         "progress": null,
         "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
@@ -231,8 +231,8 @@
           "role": "primary",
           "reachable": true,
           "http_status": 200,
-          "latency_ms": 207,
-          "observed_at": "2026-12-02T18:19:09.766Z"
+          "latency_ms": 241,
+          "observed_at": "2026-12-02T18:19:51.638Z"
         }
       ],
       "sync_depth": "source+runtime+field-control-state"
