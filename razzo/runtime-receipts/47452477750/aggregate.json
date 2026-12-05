@@ -1,0 +1,67 @@
+{
+  "schema": "razzo.objective-factory-proof.v1",
+  "runId": "47452477750",
+  "workItems": 4,
+  "projects": 3,
+  "shards": 4,
+  "parallelPeak": 4,
+  "state": "OBJECTIVELY_VERIFIED",
+  "receipts": [
+    {
+      "schema": "razzo.product-exact-sha-receipt.v1",
+      "state": "PRODUCT_EXACT_SHA_VERIFIED",
+      "shardId": "razzo-shard-0004",
+      "workItemId": "FC-SUITE-V4",
+      "projectId": "family-cloud",
+      "repository": "giovannifidel-collab/family-cloud",
+      "exactInputSha": "f9edfc48dc48f76264d8c587aed765d950b18d81",
+      "runId": "47452477750",
+      "startedAt": "2026-12-05T00:11:30Z",
+      "endedAt": "2026-12-05T00:12:00Z",
+      "conclusion": "success",
+      "digest": "3503a42498ad094d7bb12a6b9658323666fa2a122349d40f2ed17faa395e75c1"
+    },
+    {
+      "schema": "razzo.product-exact-sha-receipt.v1",
+      "state": "PRODUCT_EXACT_SHA_VERIFIED",
+      "shardId": "razzo-shard-0003",
+      "workItemId": "PF-CONTRACT-V4",
+      "projectId": "pfarma-cloud",
+      "repository": "giovannifidel-collab/pfarma-cloud",
+      "exactInputSha": "c839ef2f5488ac91682b9753fcd86b9c059d379e",
+      "runId": "47452477750",
+      "startedAt": "2026-12-05T00:11:33Z",
+      "endedAt": "2026-12-05T00:11:36Z",
+      "conclusion": "success",
+      "digest": "60efe50350acad27d79f3d8084acd696120dcf2e2d9cd3e7302355e0b8d59fe2"
+    },
+    {
+      "schema": "razzo.product-exact-sha-receipt.v1",
+      "state": "PRODUCT_EXACT_SHA_VERIFIED",
+      "shardId": "razzo-shard-0002",
+      "workItemId": "PG-BUILD-V4",
+      "projectId": "project-giovanni",
+      "repository": "giovannifidel-collab/project-giovanni",
+      "exactInputSha": "98c97c5a67ce012d1ff617ef8289f8de2def668d",
+      "runId": "47452477750",
+      "startedAt": "2026-12-05T00:11:34Z",
+      "endedAt": "2026-12-05T00:12:11Z",
+      "conclusion": "success",
+      "digest": "3d192d6a9560dec59ea55b0e08a70d95a2bf52ad6891e22e7b2275727ff43554"
+    },
+    {
+      "schema": "razzo.product-exact-sha-receipt.v1",
+      "state": "PRODUCT_EXACT_SHA_VERIFIED",
+      "shardId": "razzo-shard-0001",
+      "workItemId": "PG-FACTORY-V4",
+      "projectId": "project-giovanni",
+      "repository": "giovannifidel-collab/project-giovanni",
+      "exactInputSha": "98c97c5a67ce012d1ff617ef8289f8de2def668d",
+      "runId": "47452477750",
+      "startedAt": "2026-12-05T00:11:31Z",
+      "endedAt": "2026-12-05T00:11:49Z",
+      "conclusion": "success",
+      "digest": "65e46d3e35252674fc01b6779c0db516a2f030073ff86cd7ac995e7861f37d05"
+    }
+  ]
+}
