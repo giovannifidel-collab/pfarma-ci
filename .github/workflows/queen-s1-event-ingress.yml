@@ -1,19 +1,16 @@
 name: Queen S1 Event Ingress
 on:
   push:
-    branches: [ "dot/s1-four-20261206-8b2ef80f" ]
+    branches: [ "dot/s1-v3-aea3c9d2" ]
     paths:
-      - "dot-s1/5d46fb48150d3da45ffc0dbd466207b7/stage-1.json"
-      - "dot-s1/5d46fb48150d3da45ffc0dbd466207b7/stage-2.json"
-      - "dot-s1/5d46fb48150d3da45ffc0dbd466207b7/stage-3.json"
-      - "dot-s1/5d46fb48150d3da45ffc0dbd466207b7/stage-4.json"
+      - "dot-s1/aae32c9d29b24819919f81dcf9545a783/stage-*.json"
 permissions:
   contents: write
   issues: write
   pull-requests: write
   actions: read
 concurrency:
-  group: dot-s1-5d46fb48150d3da45ffc0dbd466207b7
+  group: dot-s1-aae32c9d29b24819919f81dcf9545a783
   cancel-in-progress: false
 jobs:
   dot-s1-staging-publisher:
@@ -29,8 +26,8 @@ jobs:
           set -eu
           python3 - <<'PY'
           import base64, json, os, re, time, urllib.request
-          repo, branch, first_inbox, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-four-20261206-8b2ef80f', 1428, 305755860
-          nonce, expires = '5d46fb48150d3da45ffc0dbd466207b7', 1796626800
+          repo, branch, pr, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-v3-aea3c9d2', 1429, 305755860
+          nonce, expires = 'aae32c9d29b24819919f81dcf9545a783', 1796594100
           prefix = f'dot-s1/{nonce}/'
           run = int(os.environ['GITHUB_RUN_ID'])
           head = os.environ['GITHUB_SHA']
@@ -48,23 +45,25 @@ jobs:
               api('contents/'+path, 'PUT', dict(branch=branch,message='S1 staging durable claim',content=base64.b64encode(json.dumps(value,sort_keys=True).encode()).decode()))
           def fresh():
               demand(int(time.time()) < expires)
+              grant=file(prefix+'grant.json',branch)
+              demand(grant=={'nonce':nonce,'expires':expires,'enabled':True})
           fresh()
-          event=json.load(open(os.environ['GITHUB_EVENT_PATH']))
+          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
+              event=json.load(source)
           demand(event['repository']['full_name']==repo and event['repository']['id']==1308677897 and event['ref']=='refs/heads/'+branch and event['sender']['id']==owner and event['after']==head and not event.get('forced') and len(event['commits'])==1)
           commit=api('commits/'+head)
-          eligible=[prefix+f'stage-{phase}.json' for phase in (1,2,3,4)]
           files=commit.get('files',[])
-          demand(len(files)==1 and files[0]['status']=='added' and files[0]['filename'] in eligible and commit['sha']==head)
+          demand(len(files)==1 and files[0]['status']=='added' and commit['sha']==head)
           path=files[0]['filename']
-          phase=1+eligible.index(path)
-          inbox={1:first_inbox,2:1429,3:first_inbox,4:1429}
-          inbox_head={first_inbox:'da5125bb3ff763b7c4ded9894d6207a0c012be13',1429:'e1ecac7d66c488893454f0a8c506bcfbd6265aa1'}
-          pr=inbox[phase]
+          match=re.fullmatch(re.escape(prefix)+r'stage-([1-9][0-9]{0,8})\.json',path)
+          demand(match is not None)
+          phase=int(match[1])
+          inbox_head='e1ecac7d66c488893454f0a8c506bcfbd6265aa1'
           inp=file(path,head)
           demand(inp['nonce']==nonce and inp['phase']==phase and inp['expires']==expires and inp['target_pr']==pr)
           pull=api(f'pulls/{pr}')
-          demand(pull['draft'] and pull['state']=='open' and pull['user']['id']==owner and pull['head']['sha']==inbox_head[pr])
-          demand(type(inp.get('phase')) is int and phase in (1,2,3,4))
+          demand(pull['draft'] and pull['state']=='open' and pull['user']['id']==owner and pull['head']['sha']==inbox_head)
+          demand(type(inp.get('phase')) is int)
           if phase==1:
               demand(set(inp)=={'nonce','phase','expires','target_pr'})
           else:
@@ -78,12 +77,12 @@ jobs:
               claim=file(prefix+f'claim-{phase-1}.json',parent)
               first=api(f"actions/runs/{t1['run']}")
               c=api(f"issues/comments/{t1['comment']}")
-              demand(claim['nonce']==nonce and claim['phase']==phase-1 and claim['target_pr']==inbox[phase-1] and claim['run']==t1['run'] and first['id']==claim['run'] and first['head_sha']==claim['head']==t1['head'] and first['head_branch']==branch and first['event']=='push' and first['conclusion']=='success' and first['run_attempt']==1 and first['actor']['id']==owner and first['path']=='.github/workflows/queen-s1-event-ingress.yml')
-              demand(c['issue_url']==url+f'issues/{inbox[phase-1]}' and c['id']==t1['comment'] and c['user']['id']==41898282 and c['user']['type']=='Bot' and c['created_at']==c['updated_at']==t1['comment_at'] and c['body']==f"HIVE-DOT-FOUR:{nonce}:{phase-1}:{t1['run']}")
+              demand(claim['nonce']==nonce and claim['phase']==phase-1 and claim['target_pr']==pr and claim['run']==t1['run'] and first['id']==claim['run'] and first['head_sha']==claim['head']==t1['head'] and first['head_branch']==branch and first['event']=='push' and first['conclusion']=='success' and first['run_attempt']==1 and first['actor']['id']==owner and first['path']=='.github/workflows/queen-s1-event-ingress.yml')
+              demand(c['issue_url']==url+f'issues/{pr}' and c['id']==t1['comment'] and c['user']['id']==41898282 and c['user']['type']=='Bot' and c['created_at']==c['updated_at']==t1['comment_at'] and c['body']==f"HIVE-DOT-V3:{nonce}:{phase-1}:{t1['run']}")
           fresh()
           create(prefix+f'claim-{phase}.json',dict(nonce=nonce,phase=phase,run=run,head=head,target_pr=pr,expires=expires))
           fresh()
-          c=api(f'issues/{pr}/comments','POST',dict(body=f'HIVE-DOT-FOUR:{nonce}:{phase}:{run}'))
+          c=api(f'issues/{pr}/comments','POST',dict(body=f'HIVE-DOT-V3:{nonce}:{phase}:{run}'))
           demand(c['user']['id']==41898282 and c['user']['type']=='Bot')
-          print(f'S1_DOT_FOUR_PUBLISHER_RECEIPT phase={phase} run={run} comment={c["id"]}')
+          print(f'S1_DOT_V3_PUBLISHER_RECEIPT phase={phase} run={run} comment={c["id"]}')
           PY
