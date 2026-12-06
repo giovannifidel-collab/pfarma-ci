@@ -1,16 +1,16 @@
 name: Queen S1 Event Ingress
 on:
   push:
-    branches: [ "dot/s1-v3-aea3c9d2" ]
+    branches: [ "dot/s1-parallel-training-c16043fd" ]
     paths:
-      - "dot-s1/aae32c9d29b24819919f81dcf9545a783/stage-*.json"
+      - "dot-s1/7d0ae58cd058ad02bd9c2e161dd137b6/stage-*.json"
 permissions:
   contents: write
   issues: write
   pull-requests: write
   actions: read
 concurrency:
-  group: dot-s1-aae32c9d29b24819919f81dcf9545a783
+  group: dot-s1-7d0ae58cd058ad02bd9c2e161dd137b6
   cancel-in-progress: false
 jobs:
   dot-s1-staging-publisher:
@@ -26,8 +26,8 @@ jobs:
           set -eu
           python3 - <<'PY'
           import base64, json, os, re, time, urllib.request
-          repo, branch, pr, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-v3-aea3c9d2', 1429, 305755860
-          nonce, expires = 'aae32c9d29b24819919f81dcf9545a783', 1796594100
+          repo, branch, pr, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-parallel-training-c16043fd', 1429, 305755860
+          nonce, expires = '7d0ae58cd058ad02bd9c2e161dd137b6', 1796594100
           prefix = f'dot-s1/{nonce}/'
           run = int(os.environ['GITHUB_RUN_ID'])
           head = os.environ['GITHUB_SHA']
