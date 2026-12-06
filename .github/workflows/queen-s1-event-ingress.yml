@@ -201,6 +201,20 @@ jobs:
         env:
           ROUTE: ${{ steps.route.outputs.json }}
 
+      - name: Refresh independent free-tier proof for bounded HIVE WAKE
+        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && fromJSON(steps.event.outputs.json).payload.kind == 'queen.hive.wake.canary'
+        shell: bash
+        env:
+          EVENT_JSON: ${{ steps.event.outputs.json }}
+          DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ALT_DEPLOY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+          BILLING: ${{ secrets.CF_BILLING_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          jq -e '.type=="queen.cycle.continue" and (.payload|((keys|sort)==["generation","kind","mission_id"] and (.mission_id|test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")) and (.generation==1 or .generation==2)))' <<<"$EVENT_JSON" >/dev/null
+          umask 077
+          python3 ops/queen/s1/read-wake-free-quota.py
+
       - name: Execute durable action only after repository_dispatch
         if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
         id: durable
@@ -217,6 +231,32 @@ jobs:
           ACTION="$(jq -r '.action' <<<"$ROUTE")"
           CORRELATION="$(jq -r '.correlation_id // .id' <<<"$EVENT_JSON")"
           DATA="$(jq -c '.payload // {}' <<<"$EVENT_JSON")"
+
+          if jq -e '.kind=="queen.hive.wake.canary"' <<<"$DATA" >/dev/null; then
+            test "$ACTION" = queen.cognitive_cycle
+            test "$GITHUB_RUN_ATTEMPT" = 1
+            test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
+            MISSION="$(jq -er '.mission_id' <<<"$DATA")"
+            GENERATION="$(jq -er '.generation' <<<"$DATA")"
+            [[ "$MISSION" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+            [[ "$GENERATION" =~ ^[12]$ ]]
+            test "$CORRELATION" = "hive-wake-$MISSION-$GENERATION"
+            umask 077
+            BODY="$(jq -cn --arg c "$CORRELATION" --argjson data "$DATA" --argjson run "$GITHUB_RUN_ID" --slurpfile quota "$RUNNER_TEMP/hive-wake-free-quota.json" '{action:"queen.cognitive_cycle",correlation_id:$c,data:$data,relay_run_id:$run,wake_quota:$quota[0]}')"
+            CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/hive-wake-result.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
+            test "$CODE" = 200 || { echo WAKE_EXECUTION_DENIED_OR_UNCERTAIN; exit 32; }
+            jq -e --argjson n "$GENERATION" '.ok==true and .kind=="queen.hive.wake.canary" and .generation==$n and .model_calls==1 and .qualification_only==true and .project_writes==false and .paid_fallback==false and (.checkpoint_id|type=="string") and (.output_sha256|test("^[a-f0-9]{64}$")) and .continuity_verified==($n==2)' "$RUNNER_TEMP/hive-wake-result.json" >/dev/null
+            if [ "$GENERATION" = 1 ]; then
+              echo "wake_next=$MISSION" >> "$GITHUB_OUTPUT"
+              echo WAKE_T1_CHECKPOINT_VERIFIED
+            else
+              echo WAKE_T2_CONTINUITY_VERIFIED
+            fi
+            echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+            rm -f "$RUNNER_TEMP/hive-wake-result.json" "$RUNNER_TEMP/hive-wake-free-quota.json"
+            exit 0
+          fi
 
           case "$ACTION" in
             school.record_verified_experience|world.update|queen.cognitive_cycle)
@@ -408,6 +448,20 @@ jobs:
           test "$HTTP" = 204
           echo S1_TERMINAL_OUTCOME_RETURNED=PASS
 
+      - name: Dispatch second WAKE event through existing S1
+        if: steps.durable.outputs.wake_next != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MISSION: ${{ steps.durable.outputs.wake_next }}
+        run: |
+          set -euo pipefail
+          [[ "$MISSION" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
+          BODY="$(jq -cn --arg m "$MISSION" '{event_type:"queen-cycle",client_payload:{schema:"hive.event.v1",correlation_id:("hive-wake-"+$m+"-2"),hop:1,max_hops:2,data:{kind:"queen.hive.wake.canary",mission_id:$m,generation:2}}}')"
+          HTTP="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
+          test "$HTTP" = 204
+          echo WAKE_T2_DISPATCHED_NOT_EXECUTION_PROOF
+
       - name: Dispatch next event only after completed action
         if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && steps.durable.outputs.complete == 'true' && steps.durable.outputs.scoped_terminal != 'true' && steps.durable.outputs.review_build_next != 'true' && steps.durable.outputs.review_publish_next != 'true' && steps.durable.outputs.resume == ''
         shell: bash
@@ -451,7 +505,7 @@ jobs:
 
       - name: Clean isolated review material
         if: always()
-        run: rm -rf field-source "$RUNNER_TEMP/queen-convergence-build-claim.json" "$RUNNER_TEMP/queen-private-draft-receipt.json"
+        run: rm -rf field-source "$RUNNER_TEMP/queen-convergence-build-claim.json" "$RUNNER_TEMP/queen-private-draft-receipt.json" "$RUNNER_TEMP/hive-wake-result.json" "$RUNNER_TEMP/hive-wake-free-quota.json"
 
       - name: S1 ingress proof
         shell: bash
