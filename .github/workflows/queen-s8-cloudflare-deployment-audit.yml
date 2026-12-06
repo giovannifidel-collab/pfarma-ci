@@ -5,6 +5,87 @@ on:
     paths: ['.github/workflows/queen-s8-cloudflare-deployment-audit.yml']
 permissions: {contents: read}
 jobs:
+  verify-hive-wake-production-readonly:
+    runs-on: ubuntu-latest
+    environment: pfarma-ci-trusted
+    timeout-minutes: 5
+    env:
+      CF_PRIMARY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
+      CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+      CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+      EXPECTED_HIVE_SHA: '7332923011afcf1ce1637079b3cbfe65c8dca144'
+    steps:
+      - name: Verify exact active production deployment and protected WAKE route without inference
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, re, urllib.request, urllib.error, subprocess, tempfile, pathlib
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          opener=urllib.request.build_opener(NoRedirect())
+          sha=os.environ['EXPECTED_HIVE_SHA']
+          def get(path,token):
+              try:
+                  req=urllib.request.Request('https://api.cloudflare.com/client/v4'+path,headers={'Authorization':'Bearer '+token,'Accept':'application/json'})
+                  with opener.open(req,timeout=18) as res:
+                      raw=res.read(4000001)
+                      if len(raw)>4000000:return None
+                      o=json.loads(raw)
+                      return o.get('result') if isinstance(o,dict) and o.get('success') is True else None
+              except Exception:return None
+          def marker(name,value):
+              print(name+'='+str(value).upper(),flush=True)
+          def stop(reason):
+              marker('WAKE_LIVE_PREFLIGHT',reason);raise SystemExit(1)
+          exact=None
+          for token in (os.getenv('CF_PRIMARY'),os.getenv('CF_SECONDARY')):
+              if not token:continue
+              accounts=get('/accounts?per_page=100',token)
+              if not isinstance(accounts,list):continue
+              matches=[]
+              for account in accounts:
+                  aid=account.get('id','')
+                  if not re.fullmatch('[a-f0-9]{32}',aid):continue
+                  p=get('/accounts/'+aid+'/pages/projects/hive-alveare',token)
+                  if not isinstance(p,dict):continue
+                  cfg=(p.get('source') or {}).get('config') or {}
+                  if p.get('name')=='hive-alveare' and (p.get('source') or {}).get('type')=='github' and cfg.get('owner')=='giovannifidel-collab' and cfg.get('repo_name')=='hive-alveare' and cfg.get('production_branch')=='main':matches.append((aid,p))
+              if len(matches)!=1:continue
+              aid,p=matches[0]
+              d=p.get('canonical_deployment') or {}
+              md=(d.get('deployment_trigger') or {}).get('metadata') or {}
+              marker('WAKE_CANONICAL_PRODUCTION_SHA_MATCH',md.get('commit_hash')==sha)
+              marker('WAKE_CANONICAL_PRODUCTION_SUCCESS',(d.get('latest_stage') or {}).get('status')=='success')
+              if d.get('environment')!='production' or md.get('branch')!='main' or md.get('commit_hash')!=sha or (d.get('latest_stage') or {}).get('status')!='success':continue
+              did=d.get('id','')
+              if not re.fullmatch('[a-f0-9-]{36}',did):continue
+              detail=get('/accounts/'+aid+'/pages/projects/hive-alveare/deployments/'+did,token)
+              if not isinstance(detail,dict) or detail.get('id')!=did or detail.get('environment')!='production' or ((detail.get('deployment_trigger') or {}).get('metadata') or {}).get('commit_hash')!=sha or (detail.get('latest_stage') or {}).get('status')!='success':continue
+              exact=did;break
+          marker('WAKE_EXACT_ACTIVE_DEPLOYMENT_VERIFIED',exact is not None)
+          if exact is None:stop('DENY_EXACT_ACTIVE_DEPLOYMENT_UNVERIFIED')
+          aid=os.getenv('CF_ACCESS_CLIENT_ID');secret=os.getenv('CF_ACCESS_CLIENT_SECRET')
+          if not aid or not secret:stop('DENY_ACCESS_CREDENTIALS_UNAVAILABLE')
+          def read(path):
+              with tempfile.TemporaryDirectory() as tmp:
+                  dest=pathlib.Path(tmp,'response')
+                  result=subprocess.run(['curl','--silent','--show-error','--max-time','30','--proto','=https','--max-redirs','0','--max-filesize','1000000','-o',str(dest),'-w','%{http_code}','-H','CF-Access-Client-Id: '+aid,'-H','CF-Access-Client-Secret: '+secret,'-H','Accept: application/json','https://hive-alveare.pages.dev'+path],capture_output=True,text=True)
+                  try:
+                      code=int(result.stdout.strip()) if result.returncode==0 else 0
+                      body=json.loads(dest.read_bytes())
+                      return code,body if isinstance(body,dict) else {}
+                  except Exception:return 0,{}
+          code,wake=read('/api/queen-owner-seven-day-mandate?view=wake-canary')
+          marker('WAKE_PROTECTED_ROUTE_HTTP',code)
+          if code!=405 or wake.get('ok') is not False or wake.get('reason')!='method_not_allowed':stop('DENY_WAKE_ROUTE_NOT_OBSERVED')
+          code,ai=read('/api/queen-s8-workers-ai')
+          marker('WAKE_WORKERS_AI_BINDING_PRESENT',code==200 and ai.get('binding_present') is True)
+          if code!=200 or ai.get('binding_present') is not True or ai.get('model_invoked') is not False or ai.get('paid_fallback') is not False:stop('DENY_WORKERS_AI_BINDING_UNVERIFIED')
+          marker('WAKE_LIVE_PREFLIGHT','EXACT_DEPLOYMENT_AND_BINDING_VERIFIED')
+          marker('WAKE_MODEL_CALLS',0)
+          PY
   audit-private-hive-production-deployment:
     runs-on: ubuntu-latest
     environment: pfarma-ci-trusted
