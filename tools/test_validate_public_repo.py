@@ -38,6 +38,19 @@ class PublicBoundary(unittest.TestCase):
             self.put(name, b"private source")
             self.assertFalse(gate._allowed(PurePosixPath(name)))
 
+    def test_f7_exact_historical_receipt_only(self):
+        name = "f7-source-qualification.json"
+        raw = (self.original / name).read_bytes()
+        parsed = json.loads(raw)
+        self.assertEqual(set(parsed), {"runId", "jobId", "relaySha", "sourceSha", "scopeCount"})
+        self.put(name, raw)
+        self.assertTrue(gate._allowed(PurePosixPath(name)))
+        parsed["scopeCount"] += 1
+        self.put(name, json.dumps(parsed).encode())
+        self.assertFalse(gate._allowed(PurePosixPath(name)))
+        self.put("other-qualification.json", raw)
+        self.assertFalse(gate._allowed(PurePosixPath("other-qualification.json")))
+
     def test_actual_state_envelopes_and_reject_injection(self):
         for name in ("hive-world-state.json", "gio-os-state.json"):
             original = json.loads((self.original / name).read_text())

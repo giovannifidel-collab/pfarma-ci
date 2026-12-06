@@ -48,6 +48,8 @@ AUDITED_REF_FILES = (
     "project-giovanni-cloudflare-source-ref.txt",
 )
 AUDITED_STATIC_BLOBS = {
+    # Historical F7 qualification: exact five-field, 189-byte non-secret receipt; mutations denied.
+    PurePosixPath("f7-source-qualification.json"): "45206d421cf935895b9fc5bacab8daf1daa12319",
     PurePosixPath("gio-build-fabric/capsule-v1.schema.json"): "722882bb77e7eb374705647554b3aebd4438cf4c",
     PurePosixPath("gio-build-fabric/fabric-v1.json"): "eba75466455a3074061658b9e5ce259dfd71dda8",
     PurePosixPath("gio-build-fabric/validate-safety-gate-v1.py"): "74d0577b6ae8976406b1659428c2d054574180d2",

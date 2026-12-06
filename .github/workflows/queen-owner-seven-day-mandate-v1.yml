@@ -80,7 +80,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = hive-wake/cloud-s1-qualification ]; then
-            git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-owner-seven-day-mandate-v1.yml' '.github/workflows/queen-s1-event-ingress.yml') -
+            git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-owner-seven-day-mandate-v1.yml' '.github/workflows/queen-s1-event-ingress.yml' 'tools/test_validate_public_repo.py' 'tools/validate_public_repo.py') -
           elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = convergence/owner-integrated-mandate-20261128 ]; then
             git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-convergence-field-isolated-ci.yml' '.github/workflows/queen-owner-seven-day-mandate-v1.yml') -
           elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = fix/f6-free-subrequest-relay-20261129 ]; then
