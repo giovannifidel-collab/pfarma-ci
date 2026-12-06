@@ -3,15 +3,15 @@ on:
   push:
     branches: [ "dot/s1-live-20261206-1" ]
     paths:
-      - "dot-s1/8d78b46354847ba06a5f5bb92e404a73/stage-1.json"
-      - "dot-s1/8d78b46354847ba06a5f5bb92e404a73/stage-2.json"
+      - "dot-s1/b7ac48ab99aab8910ba61a8bdea9d2de/stage-1.json"
+      - "dot-s1/b7ac48ab99aab8910ba61a8bdea9d2de/stage-2.json"
 permissions:
   contents: write
   issues: write
   pull-requests: write
   actions: read
 concurrency:
-  group: dot-s1-8d78b46354847ba06a5f5bb92e404a73
+  group: dot-s1-b7ac48ab99aab8910ba61a8bdea9d2de
   cancel-in-progress: false
 jobs:
   dot-s1-staging-publisher:
@@ -28,7 +28,7 @@ jobs:
           python3 - <<'PY'
           import base64, json, os, re, time, urllib.request
           repo, branch, pr, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-live-20261206-1', 1428, 305755860
-          nonce, expires = '8d78b46354847ba06a5f5bb92e404a73', 1796585598
+          nonce, expires = 'b7ac48ab99aab8910ba61a8bdea9d2de', 1796585708
           prefix = f'dot-s1/{nonce}/'
           run = int(os.environ['GITHUB_RUN_ID'])
           head = os.environ['GITHUB_SHA']
@@ -49,10 +49,11 @@ jobs:
           fresh()
           event=json.load(open(os.environ['GITHUB_EVENT_PATH']))
           demand(event['repository']['full_name']==repo and event['repository']['id']==1308677897 and event['ref']=='refs/heads/'+branch and event['sender']['id']==owner and event['after']==head and not event.get('forced') and len(event['commits'])==1)
-          commit=event['commits'][0]
+          commit=api('commits/'+head)
           eligible=[prefix+f'stage-{phase}.json' for phase in (1,2)]
-          demand(len(commit['added'])==1 and not commit['modified'] and not commit['removed'] and commit['added'][0] in eligible and commit['id']==head)
-          path=commit['added'][0]
+          files=commit.get('files',[])
+          demand(len(files)==1 and files[0]['status']=='added' and files[0]['filename'] in eligible and commit['sha']==head)
+          path=files[0]['filename']
           phase=1+eligible.index(path)
           inp=file(path,head)
           demand(inp['nonce']==nonce and inp['phase']==phase and inp['expires']==expires and inp['target_pr']==pr)
