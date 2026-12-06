@@ -213,7 +213,7 @@ jobs:
           set -euo pipefail
           jq -e '.type=="queen.cycle.continue" and (.payload|((keys|sort)==["generation","kind","mission_id"] and (.mission_id|test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")) and (.generation==1 or .generation==2)))' <<<"$EVENT_JSON" >/dev/null
           umask 077
-          python3 ops/queen/s1/read-wake-free-quota.py
+          python3 queen-private/ops/queen/developer-wake/read-free-quota.py
 
       - name: Execute durable action only after repository_dispatch
         if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
