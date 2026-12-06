@@ -1,519 +1,84 @@
 name: Queen S1 Event Ingress
-
 on:
   push:
-    branches:
-      - main
-      - convergence/queen-s1-promote-v1
-      - convergence/queen-s1-single-ingress-v1
-      - convergence/queen-s1-final-pin-v1
-      - convergence/s1-existing-family-executor-20261128
-      - convergence/s1-review-integration-20261128
-      - fix/s1-integration-terminal-feedback-20261128
+    branches: [ "dot/s1-operational-20261206-0e8c59bd" ]
     paths:
-      - '.github/workflows/queen-s1-event-ingress.yml'
-  repository_dispatch:
-    types:
-      - queen-task
-      - fabric-result
-      - verifier-result
-      - verification-result
-      - school-verified
-      - world-state-changed
-      - queen-cycle
-  workflow_dispatch:
-    inputs:
-      event_json:
-        description: 'Canonical hive.event.v1 envelope; optional for self-test'
-        required: false
-        type: string
-
+      - "dot-s1/8dfeab2631fbe33707212d6a4e97c650/stage-1.json"
+      - "dot-s1/8dfeab2631fbe33707212d6a4e97c650/stage-2.json"
 permissions:
   contents: write
-
+  issues: write
+  pull-requests: write
+  actions: read
 concurrency:
-  group: queen-s1-event-ingress-${{ github.event.client_payload.correlation_id || github.run_id }}
+  group: dot-s1-8dfeab2631fbe33707212d6a4e97c650
   cancel-in-progress: false
-
 jobs:
-  route:
+  dot-s1-staging-publisher:
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.actor_id == '305755860' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    environment: pfarma-ci-trusted
-    env:
-      PRIVATE_REPO: giovannifidel-collab/hive-alveare
-      PRIVATE_REF: '' # resolved from exact relay HIVE source pointer, independently compared to private main
-      DISPATCH_ACTION: ${{ github.event.action }}
-      CLIENT_PAYLOAD: ${{ toJson(github.event.client_payload) }}
-      MANUAL_EVENT_JSON: ${{ inputs.event_json }}
+    timeout-minutes: 3
     steps:
-      - name: Checkout public relay
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-
-      - name: Verify canonical exact HIVE main source SHA from relay pointer
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-        run: |
-          set -euo pipefail
-          test -n "$GH_TOKEN"
-          SOURCE="$(tr -d '\n' < hive-source-ref.txt)"
-          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ ]] || { echo S1_SOURCE_POINTER_INVALID; exit 60; }
-          MAIN="$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)"
-          test "$SOURCE" = "$MAIN" || { echo S1_SOURCE_POINTER_DRIFT_DENY; exit 61; }
-          echo "PRIVATE_REF=$SOURCE" >> "$GITHUB_ENV"
-          echo "S1_EXACT_SOURCE_AUTHORITY=$SOURCE"
-      - name: Checkout exact private Queen Core
-        uses: actions/checkout@v4
-        with:
-          repository: ${{ env.PRIVATE_REPO }}
-          ref: ${{ env.PRIVATE_REF }}
-          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-          path: queen-private
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Build canonical event envelope
-        id: event
-        shell: bash
-        run: |
-          set -euo pipefail
-
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${MANUAL_EVENT_JSON:-}" ]; then
-            EVENT_JSON="$MANUAL_EVENT_JSON"
-          elif [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            case "$DISPATCH_ACTION" in
-              queen-task) TYPE='queen.task.requested' ;;
-              fabric-result) TYPE='fabric.result.ready' ;;
-              verifier-result|verification-result) TYPE='verification.result.ready' ;;
-              school-verified) TYPE='school.experience.verified' ;;
-              world-state-changed) TYPE='world.state.changed' ;;
-              queen-cycle) TYPE='queen.cycle.continue' ;;
-              *) echo "S1_UNSUPPORTED_DISPATCH_ACTION=$DISPATCH_ACTION"; exit 20 ;;
-            esac
-
-            EVENT_JSON="$(jq -cn               --arg id "${{ github.run_id }}-${{ github.run_attempt }}"               --arg type "$TYPE"               --arg source "github.repository_dispatch"               --arg occurred_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"               --argjson client "$CLIENT_PAYLOAD"               '{
-                version:"1",
-                id:$id,
-                type:$type,
-                source:$source,
-                occurred_at:$occurred_at,
-                correlation_id:($client.correlation_id // $id),
-                hop:($client.hop // 0),
-                max_hops:($client.max_hops // 8),
-                payload:($client.data // {})
-              }')"
-          else
-            EVENT_JSON="$(jq -cn               --arg id "s1-selftest-${{ github.run_id }}-${{ github.run_attempt }}"               --arg occurred_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)"               '{
-                version:"1",
-                id:$id,
-                type:"queen.cycle.continue",
-                source:"queen.s1.ingress.selftest",
-                occurred_at:$occurred_at,
-                correlation_id:$id,
-                hop:0,
-                max_hops:8,
-                payload:{self_test:true}
-              }')"
-          fi
-
-          jq -e '
-            .version=="1" and
-            (.id|type=="string") and
-            (.correlation_id|type=="string") and
-            (.hop|type=="number") and
-            (.max_hops|type=="number") and
-            (.payload|type=="object")
-          ' <<<"$EVENT_JSON" >/dev/null
-
-          {
-            echo 'json<<EOF'
-            echo "$EVENT_JSON"
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
-
-      - name: S9.5 pre-router receipt-only GitHub and private Neon CAS gate
-        id: s95
-        shell: bash
-        env:
-          HIVE_EVENT_JSON: ${{ steps.event.outputs.json }}
-          GH_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-          HIVE_BASE_URL: ${{ secrets.HIVE_BASE_URL }}
-          HIVE_RUNTIME_BEARER_TOKEN: ${{ secrets.HIVE_RUNTIME_BEARER_TOKEN }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          set -euo pipefail
-          node ops/queen/s9/relay-verified-receipt-bridge.mjs
-          # For S9.5 receipts, the script outputs handled=true only after
-          # exact verified CAS or already-completed observe-only. Any error
-          # fails the job BEFORE canonical verification -> School routing.
-      - name: S9 standing signed Owner HIVE-only safe observation before canonical router
-        if: steps.s95.outputs.handled != 'true'
-        id: standing
-        shell: bash
-        env:
-          HIVE_EVENT_JSON: ${{ steps.event.outputs.json }}
-          HIVE_BASE_URL: ${{ secrets.HIVE_BASE_URL }}
-          HIVE_RUNTIME_BEARER_TOKEN: ${{ secrets.HIVE_RUNTIME_BEARER_TOKEN }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-        run: |
-          set -euo pipefail
-          # An exact signed HIVE standing L0 event is handled here.
-          # Other events retain their existing canonical S1 path.
-          # A missing/revoked grant fails BEFORE routing or any durable action.
-          node ops/queen/s9/relay-standing-safe-observer.mjs
-      - name: Route through exact private canonical event router
-        if: steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
-        id: route
-        shell: bash
-        env:
-          HIVE_EVENT_JSON: ${{ steps.event.outputs.json }}
-        run: |
-          set -euo pipefail
-          RESULT="$(node queen-private/ops/queen/core/event-router.mjs)"
-          jq -e '.accepted == true and (.action|type=="string")' <<<"$RESULT" >/dev/null
-          echo "$RESULT" | jq .
-          {
-            echo 'json<<EOF'
-            echo "$RESULT"
-            echo 'EOF'
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Enforce router-only boundary
-        if: steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --input-type=module <<'NODE'
-          const result=JSON.parse(process.env.ROUTE);
-          if ('execution_result' in result) throw new Error('Ingress may not fabricate execution');
-          if ('verified' in result) throw new Error('Ingress may not fabricate verification');
-          if ('project_write' in result) throw new Error('Ingress may not write projects');
-          if (result.next_event && result.continue_allowed !== true && result.next_hop !== null) {
-            throw new Error('bounded continuation mismatch');
-          }
-          console.log('S1_ROUTER_ONLY_BOUNDARY=PASS');
-          NODE
-        env:
-          ROUTE: ${{ steps.route.outputs.json }}
-
-      - name: Refresh independent free-tier proof for bounded HIVE WAKE
-        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && fromJSON(steps.event.outputs.json).payload.kind == 'queen.hive.wake.canary'
-        shell: bash
-        env:
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-          DEPLOY: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          ALT_DEPLOY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
-          BILLING: ${{ secrets.CF_BILLING_READ_TOKEN }}
-        run: |
-          set -euo pipefail
-          jq -e '.type=="queen.cycle.continue" and (.payload|((keys|sort)==["generation","kind","mission_id"] and (.mission_id|test("^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$")) and (.generation==1 or .generation==2)))' <<<"$EVENT_JSON" >/dev/null
-          umask 077
-          python3 queen-private/ops/queen/developer-wake/read-free-quota.py
-
-      - name: Execute durable action only after repository_dispatch
-        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
-        id: durable
-        shell: bash
-        env:
-          ROUTE: ${{ steps.route.outputs.json }}
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-          HIVE_BASE_URL: ${{ secrets.HIVE_BASE_URL }}
-          CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
-          CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-          HIVE_RUNTIME_BEARER_TOKEN: ${{ secrets.HIVE_RUNTIME_BEARER_TOKEN }}
-        run: |
-          set -euo pipefail
-          ACTION="$(jq -r '.action' <<<"$ROUTE")"
-          CORRELATION="$(jq -r '.correlation_id // .id' <<<"$EVENT_JSON")"
-          DATA="$(jq -c '.payload // {}' <<<"$EVENT_JSON")"
-
-          if jq -e '.kind=="queen.hive.wake.canary"' <<<"$DATA" >/dev/null; then
-            test "$ACTION" = queen.cognitive_cycle
-            test "$GITHUB_RUN_ATTEMPT" = 1
-            test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
-            MISSION="$(jq -er '.mission_id' <<<"$DATA")"
-            GENERATION="$(jq -er '.generation' <<<"$DATA")"
-            [[ "$MISSION" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
-            [[ "$GENERATION" =~ ^[12]$ ]]
-            test "$CORRELATION" = "hive-wake-$MISSION-$GENERATION"
-            umask 077
-            BODY="$(jq -cn --arg c "$CORRELATION" --argjson data "$DATA" --argjson run "$GITHUB_RUN_ID" --slurpfile quota "$RUNNER_TEMP/hive-wake-free-quota.json" '{action:"queen.cognitive_cycle",correlation_id:$c,data:$data,relay_run_id:$run,wake_quota:$quota[0]}')"
-            CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/hive-wake-result.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
-            test "$CODE" = 200 || { echo WAKE_EXECUTION_DENIED_OR_UNCERTAIN; exit 32; }
-            jq -e --argjson n "$GENERATION" '.ok==true and .kind=="queen.hive.wake.canary" and .generation==$n and .model_calls==1 and .qualification_only==true and .project_writes==false and .paid_fallback==false and (.checkpoint_id|type=="string") and (.output_sha256|test("^[a-f0-9]{64}$")) and .continuity_verified==($n==2)' "$RUNNER_TEMP/hive-wake-result.json" >/dev/null
-            if [ "$GENERATION" = 1 ]; then
-              echo "wake_next=$MISSION" >> "$GITHUB_OUTPUT"
-              echo WAKE_T1_CHECKPOINT_VERIFIED
-            else
-              echo WAKE_T2_CONTINUITY_VERIFIED
-            fi
-            echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
-            echo "complete=true" >> "$GITHUB_OUTPUT"
-            rm -f "$RUNNER_TEMP/hive-wake-result.json" "$RUNNER_TEMP/hive-wake-free-quota.json"
-            exit 0
-          fi
-
-          case "$ACTION" in
-            school.record_verified_experience|world.update|queen.cognitive_cycle)
-              BASE="${HIVE_BASE_URL:-https://hive-alveare.pages.dev}"
-              BASE="${BASE%/}"
-              BODY="$(jq -cn                 --arg action "$ACTION"                 --arg correlation_id "$CORRELATION"                 --argjson data "$DATA"                 '{action:$action,correlation_id:$correlation_id,data:$data}')"
-              args=(-sS --max-time 30 -o /tmp/queen-durable-body -w '%{http_code}' -X POST -H 'Content-Type: application/json')
-              if [[ -n "${CF_ACCESS_CLIENT_ID:-}" && -n "${CF_ACCESS_CLIENT_SECRET:-}" ]]; then
-                args+=(-H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET")
-              fi
-              if [[ -n "${HIVE_RUNTIME_BEARER_TOKEN:-}" ]]; then
-                args+=(-H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN")
-              fi
-              CODE="$(curl "${args[@]}" "$BASE/api/queen-state" -d "$BODY")"
-              test "$CODE" = '200' || { echo "S1_DURABLE_ACTION_HTTP=$CODE"; cat /tmp/queen-durable-body || true; exit 30; }
-              jq -e '.ok == true' /tmp/queen-durable-body >/dev/null
-              if [ "$ACTION" = queen.cognitive_cycle ] && jq -e '.kind=="queen.convergence.review.verified"' <<<"$DATA" >/dev/null; then
-                jq -e '.state.convergence_review.review_verified==true' /tmp/queen-durable-body >/dev/null
-                if jq -e '.state.convergence_review.next_mission_dispatch_allowed==true and .state.convergence_review.next_mission_kind=="queen.convergence.review.build"' /tmp/queen-durable-body >/dev/null; then
-                  echo "review_build_next=true" >> "$GITHUB_OUTPUT"
-                elif jq -e '.state.convergence_review.next_mission_dispatch_allowed==true and .state.convergence_review.next_mission_kind=="queen.convergence.review.publish" and .state.convergence_review.publication_gate=="VERIFIED_ISOLATION"' /tmp/queen-durable-body >/dev/null; then
-                  echo "review_publish_next=true" >> "$GITHUB_OUTPUT"
-                fi
-                rm -f /tmp/queen-durable-body
-              fi
-              if [ "$ACTION" = queen.cognitive_cycle ] && jq -e '.convergence_resume != null' /tmp/queen-durable-body >/dev/null 2>&1; then
-                RESUME="$(jq -ce '.convergence_resume|select((.kind=="queen.convergence.review.build" or .kind=="queen.convergence.review.publish") and (.reservation_key|test("^[a-f0-9]{64}$")) and .correlation_id==("v2-review-"+.reservation_key) and (.event_id|type=="number") and (.owner_run_id|type=="number") and .model_calls==0 and .project_writes==false)' /tmp/queen-durable-body)"
-                echo "resume=$RESUME" >> "$GITHUB_OUTPUT"
-              fi
-              echo "S1_DURABLE_ACTION=$ACTION"
-              ;;
-            queen.evaluate_goals|queen.replan)
-              # The canonical cognitive cycle performs goal evaluation/replanning.
-              # This deterministic transition is complete once routed; the next
-              # queen-cycle event performs the actual cognitive work.
-              echo "S1_INTERNAL_TRANSITION=$ACTION"
-              ;;
-            fabric.execute|verification.execute)
-              if jq -e '.kind=="queen.convergence.review.build"' <<<"$DATA" >/dev/null; then
-                jq -e --arg c "$CORRELATION" '((keys|sort)==["event_id","kind","owner_run_id","reservation_key"]) and (.reservation_key|test("^[a-f0-9]{64}$")) and ("v2-review-"+.reservation_key==$c) and (.event_id|type=="number") and (.owner_run_id|type=="number")' <<<"$DATA" >/dev/null
-                test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
-                umask 077
-                BODY="$(jq -cn --arg a "$ACTION" --arg c "$CORRELATION" --argjson d "$DATA" --argjson run "$GITHUB_RUN_ID" '{action:$a,correlation_id:$c,data:$d,relay_run_id:$run}')"
-                CODE="$(curl -sS --max-time 45 -o "$RUNNER_TEMP/queen-convergence-build-claim.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
-                test "$CODE" = 200
-                jq -e --arg a "$ACTION" '.ok==true and .action==$a and .kind=="queen.convergence.review.build" and .project_writes==false and .model_calls==0 and (.receipt_id!=null)' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
-                if [ "$ACTION" = fabric.execute ]; then
-                  jq -e '.source_sha=="4b928ccb31c991c473dd42976bcc8fed2ebaad5d"' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
-                  echo "review_build_claimed=true" >> "$GITHUB_OUTPUT"
-                else
-                  jq -e '.school_training==false and ((.terminal_status=="VERIFIED" and .execution_verified==true) or ((.terminal_status=="FAILED" or .terminal_status=="UNCERTAIN") and .execution_verified==false))' "$RUNNER_TEMP/queen-convergence-build-claim.json" >/dev/null
-                  echo "review_terminal=true" >> "$GITHUB_OUTPUT"
-                  rm -f "$RUNNER_TEMP/queen-convergence-build-claim.json"
-                  echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
-                fi
-                echo "complete=true" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-              if jq -e '.kind=="queen.convergence.review.publish"' <<<"$DATA" >/dev/null; then
-                jq -e --arg c "$CORRELATION" '((keys|sort)==["event_id","kind","owner_run_id","reservation_key"]) and (.reservation_key|test("^[a-f0-9]{64}$")) and ("v2-review-"+.reservation_key==$c) and (.event_id|type=="number") and (.owner_run_id|type=="number")' <<<"$DATA" >/dev/null
-                test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
-                umask 077
-                BODY="$(jq -cn --arg a "$ACTION" --arg c "$CORRELATION" --argjson d "$DATA" --argjson run "$GITHUB_RUN_ID" '{action:$a,correlation_id:$c,data:$d,relay_run_id:$run}')"
-                if [ "$ACTION" = fabric.execute ]; then
-                  RECEIPT_ID=''
-                  for PHASE in prepare ref pr; do
-                    case "$PHASE" in prepare) EXPECTED_STAGE=COMMIT_PREPARED ;; ref) EXPECTED_STAGE=BRANCH_CREATED ;; pr) EXPECTED_STAGE=PR_CREATED_UNVERIFIED ;; esac
-                    PHASE_BODY="$(jq -ce --arg phase "$PHASE" '.+{publication_phase:$phase}' <<<"$BODY")"
-                    CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/queen-private-draft-receipt.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$PHASE_BODY")"
-                    test "$CODE" = 200 || { echo "S1_DRAFT_PHASE_HTTP=$PHASE:$CODE"; exit 35; }
-                    jq -e --arg stage "$EXPECTED_STAGE" '.ok==true and .action=="fabric.execute" and .kind=="queen.convergence.review.publish" and .publication_stage==$stage and .private_pr_created==false and .production_release==false and .model_calls==0 and .project_writes==true and (.receipt_id|test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
-                    ID="$(jq -r .receipt_id "$RUNNER_TEMP/queen-private-draft-receipt.json")"
-                    test -z "$RECEIPT_ID" || test "$RECEIPT_ID" = "$ID"
-                    RECEIPT_ID="$ID"
-                    echo "S1_DRAFT_PHASE=$PHASE:PASS"
-                  done
-                else
-                  CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/queen-private-draft-receipt.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
-                  test "$CODE" = 200
-                  jq -e '.ok==true and .action=="verification.execute" and .kind=="queen.convergence.review.publish" and .production_release==false and .model_calls==0 and (.receipt_id!=null)' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
-                  jq -e '.school_training==false and ((.terminal_status=="VERIFIED" and .private_pr_created==true and .execution_verified==true and .project_writes==true) or (.terminal_status=="UNCERTAIN" and .private_pr_created==false and .execution_verified==false))' "$RUNNER_TEMP/queen-private-draft-receipt.json" >/dev/null
-                  echo "review_terminal=true" >> "$GITHUB_OUTPUT"
-                  echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
-                fi
-                rm -f "$RUNNER_TEMP/queen-private-draft-receipt.json"
-                echo "complete=true" >> "$GITHUB_OUTPUT"
-                exit 0
-              fi
-              # Existing exact FC-S1 adapter. Every other execution remains DENY.
-              jq -e --arg c "$CORRELATION" '(.kind=="queen.s1.family-cloud.fcs1") and (.task_id|type=="string") and ("fc-s1-"+.task_id==$c) and ((keys|sort)==["kind","task_id"])' <<<"$DATA" >/dev/null
-              test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
-              BODY="$(jq -cn --arg action "$ACTION" --arg correlation_id "$CORRELATION" --argjson data "$DATA" '{action:$action,correlation_id:$correlation_id,data:$data}')"
-              CODE="$(curl -sS --max-time 110 -o /tmp/s1-family-result.json -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
-              test "$CODE" = 200
-              jq -e --arg a "$ACTION" --argjson d "$DATA" '.ok==true and .action==$a and .kind==$d.kind and .task_id==$d.task_id and .project_writes==false and (.receipt_id!=null)' /tmp/s1-family-result.json >/dev/null
-              if [ "$ACTION" = verification.execute ]; then
-                jq -e '.execution_verified==true and .school_training==false' /tmp/s1-family-result.json >/dev/null
-                echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
-              fi
-              rm -f /tmp/s1-family-result.json
-              echo "S1_EXISTING_FAMILY_ADAPTER=$ACTION:PASS"
-              ;;
-            *)
-              echo "S1_UNSUPPORTED_ACTION=$ACTION"
-              exit 41
-              ;;
-          esac
-          echo "complete=true" >> "$GITHUB_OUTPUT"
-
-      - name: Checkout exact Field review source
-        if: steps.durable.outputs.review_build_claimed == 'true'
-        uses: actions/checkout@v4
-        with:
-          repository: giovannifidel-collab/hive-field
-          ref: 4b928ccb31c991c473dd42976bcc8fed2ebaad5d
-          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-          persist-credentials: false
-          path: field-source
-
-      - name: Run isolated verified review integration build
-        if: steps.durable.outputs.review_build_claimed == 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          node queen-private/ops/queen/s14/convergence-field-integration-build.mjs field-source
-
-      - name: Dispatch dependent review integration through existing S1
-        if: steps.durable.outputs.review_build_next == 'true'
-        shell: bash
+      - name: Validate, claim and publish exactly one relay signal
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-        run: |
-          set -euo pipefail
-          BODY="$(jq -ce '{event_type:"queen-task",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:(.payload|.kind="queen.convergence.review.build")}}|select(.client_payload.hop<.client_payload.max_hops)' <<<"$EVENT_JSON")"
-          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
-          test "$HTTP" = 204
-          echo S1_DEPENDENT_REVIEW_BUILD_ENQUEUED=PASS
-
-      - name: Dispatch dependent private draft through existing S1
-        if: steps.durable.outputs.review_publish_next == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-        run: |
-          set -euo pipefail
-          BODY="$(jq -ce '{event_type:"queen-task",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:(.payload|.kind="queen.convergence.review.publish")}}|select(.client_payload.hop<.client_payload.max_hops)' <<<"$EVENT_JSON")"
-          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
-          test "$HTTP" = 204
-          echo S1_DEPENDENT_PRIVATE_DRAFT_ENQUEUED=PASS
-
-      - name: Restore lost verified dependent continuation through existing S1
-        if: steps.durable.outputs.resume != ''
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESUME: ${{ steps.durable.outputs.resume }}
-        run: |
-          set -euo pipefail
-          BODY="$(jq -ce '{event_type:"queen-task",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:1,max_hops:8,data:{kind,event_id,reservation_key,owner_run_id}}}' <<<"$RESUME")"
-          HTTP="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
-          test "$HTTP" = 204
-          echo S1_DURABLE_CONTINUATION_RESTORED=PASS
-
-      - name: Reconcile failed claimed build through existing S1
-        if: failure() && steps.durable.outputs.review_build_claimed == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-        run: |
-          set -euo pipefail
-          BODY="$(jq -ce '{event_type:"fabric-result",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:.payload}}|select(.client_payload.hop<=.client_payload.max_hops)' <<<"$EVENT_JSON")"
-          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
-          test "$HTTP" = 204
-          echo S1_FAILED_BUILD_RECONCILIATION_ENQUEUED=PASS
-
-      - name: Return independent terminal outcome to Cognitive Core
-        if: steps.durable.outputs.review_terminal == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-        run: |
-          set -euo pipefail
-          BODY="$(jq -ce '{event_type:"queen-cycle",client_payload:{schema:"hive.event.v1",correlation_id:.correlation_id,hop:(.hop+1),max_hops:.max_hops,data:(.payload|.kind="queen.convergence.review.verified")}}|select(.client_payload.hop<=.client_payload.max_hops)' <<<"$EVENT_JSON")"
-          HTTP="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
-          test "$HTTP" = 204
-          echo S1_TERMINAL_OUTCOME_RETURNED=PASS
-
-      - name: Dispatch second WAKE event through existing S1
-        if: steps.durable.outputs.wake_next != ''
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MISSION: ${{ steps.durable.outputs.wake_next }}
-        run: |
-          set -euo pipefail
-          [[ "$MISSION" =~ ^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$ ]]
-          BODY="$(jq -cn --arg m "$MISSION" '{event_type:"queen-cycle",client_payload:{schema:"hive.event.v1",correlation_id:("hive-wake-"+$m+"-2"),hop:1,max_hops:2,data:{kind:"queen.hive.wake.canary",mission_id:$m,generation:2}}}')"
-          HTTP="$(curl -sS --max-time 20 -o /dev/null -w '%{http_code}' -X POST -H 'Accept: application/vnd.github+json' -H "Authorization: Bearer $GH_TOKEN" -H 'X-GitHub-Api-Version: 2022-11-28' "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches" -d "$BODY")"
-          test "$HTTP" = 204
-          echo WAKE_T2_DISPATCHED_NOT_EXECUTION_PROOF
-
-      - name: Dispatch next event only after completed action
-        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && steps.durable.outputs.complete == 'true' && steps.durable.outputs.scoped_terminal != 'true' && steps.durable.outputs.review_build_next != 'true' && steps.durable.outputs.review_publish_next != 'true' && steps.durable.outputs.resume == ''
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          ROUTE: ${{ steps.route.outputs.json }}
-          EVENT_JSON: ${{ steps.event.outputs.json }}
-        run: |
-          set -euo pipefail
-          NEXT="$(jq -r '.next_event // empty' <<<"$ROUTE")"
-          CONTINUE="$(jq -r '.continue_allowed // false' <<<"$ROUTE")"
-          NEXT_HOP="$(jq -r '.next_hop // empty' <<<"$ROUTE")"
-          MAX_HOPS="$(jq -r '.max_hops' <<<"$ROUTE")"
-          CORRELATION="$(jq -r '.correlation_id' <<<"$ROUTE")"
-          DATA="$(jq -c '.payload // {}' <<<"$EVENT_JSON")"
-
-          if [ -z "$NEXT" ]; then
-            echo "S1_EVENT_CHAIN=COMPLETE"
-            exit 0
-          fi
-          test "$CONTINUE" = 'true' || { echo "S1_EVENT_CHAIN=CHECKPOINT_REQUIRED"; exit 0; }
-          test -n "$NEXT_HOP"
-          test "$NEXT_HOP" -le "$MAX_HOPS"
-
-          case "$NEXT" in
-            fabric.result.ready) EVENT_TYPE='fabric-result' ;;
-            verification.result.ready) EVENT_TYPE='verifier-result' ;;
-            school.experience.verified) EVENT_TYPE='school-verified' ;;
-            world.state.changed) EVENT_TYPE='world-state-changed' ;;
-            queen.cycle.continue) EVENT_TYPE='queen-cycle' ;;
-            *) echo "S1_UNROUTABLE_NEXT_EVENT=$NEXT"; exit 50 ;;
-          esac
-
-          BODY="$(jq -cn             --arg event_type "$EVENT_TYPE"             --arg correlation_id "$CORRELATION"             --argjson hop "$NEXT_HOP"             --argjson max_hops "$MAX_HOPS"             --argjson data "$DATA"             '{event_type:$event_type,client_payload:{schema:"hive.event.v1",correlation_id:$correlation_id,hop:$hop,max_hops:$max_hops,data:$data}}')"
-
-          HTTP="$(curl -sS -o /tmp/s1-next-dispatch -w '%{http_code}'             -X POST             -H "Accept: application/vnd.github+json"             -H "Authorization: Bearer $GH_TOKEN"             -H "X-GitHub-Api-Version: 2026-03-10"             "https://api.github.com/repos/${GITHUB_REPOSITORY}/dispatches"             -d "$BODY")"
-          test "$HTTP" = '204' || { echo "S1_NEXT_DISPATCH_FAILED_HTTP=$HTTP"; exit 51; }
-          echo "S1_NEXT_EVENT=$EVENT_TYPE"
-          echo "S1_NEXT_HOP=$NEXT_HOP"
-          echo "S1_NEXT_DISPATCH=PASS"
-
-      - name: Clean isolated review material
-        if: always()
-        run: rm -rf field-source "$RUNNER_TEMP/queen-convergence-build-claim.json" "$RUNNER_TEMP/queen-private-draft-receipt.json" "$RUNNER_TEMP/hive-wake-result.json" "$RUNNER_TEMP/hive-wake-free-quota.json"
-
-      - name: S1 ingress proof
         shell: bash
         run: |
-          {
-            echo "QUEEN_S1_EVENT_INGRESS=PASS"
-            echo "PRIVATE_SOURCE_SHA=$PRIVATE_REF"
-            echo "SCHEDULE_DEPENDENCY=false"
-            echo "PROJECT_MUTATION_SCOPE=EXACT_SCOPED_ADAPTER_ONLY"
-            echo "NEXT_EVENT_IS_DECLARATIVE_ONLY=true"
-          } | tee -a "$GITHUB_STEP_SUMMARY"
+          set -eu
+          python3 - <<'PY'
+          import base64, json, os, re, time, urllib.request
+          repo, branch, pr, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-operational-20261206-0e8c59bd', 1428, 305755860
+          nonce, expires = '8dfeab2631fbe33707212d6a4e97c650', 1796626800
+          prefix = f'dot-s1/{nonce}/'
+          run = int(os.environ['GITHUB_RUN_ID'])
+          head = os.environ['GITHUB_SHA']
+          token = os.environ['GH_TOKEN']
+          url = f'https://api.github.com/repos/{repo}/'
+          def demand(ok):
+              if not ok: raise SystemExit('S1 staging: proof denied; no automatic retry')
+          def api(path, method='GET', value=None):
+              req=urllib.request.Request(url+path, data=None if value is None else json.dumps(value).encode(), method=method, headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'hive-s1-dot-staging'})
+              with urllib.request.urlopen(req,timeout=12) as res: return json.load(res)
+          def file(path, ref):
+              doc=api('contents/'+path+'?ref='+ref)
+              return json.loads(base64.b64decode(doc['content']))
+          def create(path, value):
+              api('contents/'+path, 'PUT', dict(branch=branch,message='S1 staging durable claim',content=base64.b64encode(json.dumps(value,sort_keys=True).encode()).decode()))
+          def fresh():
+              demand(int(time.time()) < expires)
+          fresh()
+          event=json.load(open(os.environ['GITHUB_EVENT_PATH']))
+          demand(event['repository']['full_name']==repo and event['repository']['id']==1308677897 and event['ref']=='refs/heads/'+branch and event['sender']['id']==owner and event['after']==head and not event.get('forced') and len(event['commits'])==1)
+          commit=api('commits/'+head)
+          eligible=[prefix+f'stage-{phase}.json' for phase in (1,2)]
+          files=commit.get('files',[])
+          demand(len(files)==1 and files[0]['status']=='added' and files[0]['filename'] in eligible and commit['sha']==head)
+          path=files[0]['filename']
+          phase=1+eligible.index(path)
+          inp=file(path,head)
+          demand(inp['nonce']==nonce and inp['phase']==phase and inp['expires']==expires and inp['target_pr']==pr)
+          pull=api(f'pulls/{pr}')
+          demand(pull['draft'] and pull['state']=='open' and pull['user']['id']==owner and pull['head']['sha']=='da5125bb3ff763b7c4ded9894d6207a0c012be13')
+          demand(type(inp.get('phase')) is int and phase in (1,2))
+          if phase==1:
+              demand(set(inp)=={'nonce','phase','expires','target_pr'})
+          else:
+              demand(set(inp)=={'nonce','phase','expires','target_pr','parent','t1'})
+              parent=inp['parent']
+              demand(type(parent) is str and re.fullmatch(r'[0-9a-f]{40}',parent)
+                     and len(commit['parents'])==1 and commit['parents'][0]['sha']==parent)
+              t1=inp['t1']
+              demand(set(t1)=={'nonce','phase','run','comment','delivery','comment_at','head','checkpoint'} and t1['nonce']==nonce and t1['phase']==1 and type(t1['run']) is int and type(t1['comment']) is int and re.fullmatch(r'[0-9a-f-]{36}',t1['delivery']) and re.fullmatch(r'[0-9a-f-]{36}',t1['checkpoint']))
+              demand(file(prefix+'receipt-1.json',parent)==t1)
+              claim=file(prefix+'claim-1.json',parent)
+              first=api(f"actions/runs/{t1['run']}")
+              c=api(f"issues/comments/{t1['comment']}")
+              demand(claim['nonce']==nonce and claim['phase']==1 and claim['run']==t1['run'] and first['id']==claim['run'] and first['head_sha']==claim['head']==t1['head'] and first['head_branch']==branch and first['event']=='push' and first['conclusion']=='success' and first['run_attempt']==1 and first['actor']['id']==owner and first['path']=='.github/workflows/queen-s1-event-ingress.yml')
+              demand(c['issue_url']==url+f'issues/{pr}' and c['id']==t1['comment'] and c['user']['id']==41898282 and c['user']['type']=='Bot' and c['created_at']==c['updated_at']==t1['comment_at'] and c['body']==f"HIVE-DOT-OP:{nonce}:1:{t1['run']}")
+          fresh()
+          create(prefix+f'claim-{phase}.json',dict(nonce=nonce,phase=phase,run=run,head=head,target_pr=pr,expires=expires))
+          fresh()
+          c=api(f'issues/{pr}/comments','POST',dict(body=f'HIVE-DOT-OP:{nonce}:{phase}:{run}'))
+          demand(c['user']['id']==41898282 and c['user']['type']=='Bot')
+          print(f'S1_DOT_OPERATIONAL_PUBLISHER_RECEIPT phase={phase} run={run} comment={c["id"]}')
+          PY
