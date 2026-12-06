@@ -14,7 +14,7 @@ jobs:
       CF_SECONDARY: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN }}
       CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
       CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
-      EXPECTED_HIVE_SHA: '7332923011afcf1ce1637079b3cbfe65c8dca144'
+      EXPECTED_HIVE_SHA: 'b37615017716cd63ae3ac7dbe286178f81c2b2aa'
     steps:
       - name: Verify exact active production deployment and protected WAKE route without inference
         shell: bash
