@@ -1,7 +1,9 @@
 import base64, contextlib, io, json, os, pathlib, tempfile, time, unittest, urllib.request, yaml
 from unittest.mock import patch
 ROOT=pathlib.Path(__file__).parent
-doc=yaml.load((ROOT/'workflow.yml').read_text(),Loader=yaml.BaseLoader)
+workflow = ROOT.parent/'.github/workflows/queen-s1-event-ingress.yml'
+if not workflow.exists(): workflow = ROOT/'workflow.yml'
+doc=yaml.load(workflow.read_text(),Loader=yaml.BaseLoader)
 script=doc['jobs']['dot-s1-staging-publisher']['steps'][0]['run'].split("<<'PY'\n",1)[1].rsplit('\nPY',1)[0]
 N='aae32c9d29b24819919f81dcf9545a783'; B='dot/s1-v3-aea3c9d2'; E=1796594100
 repo='giovannifidel-collab/pfarma-ci'; uri=f'https://api.github.com/repos/{repo}/'; prefix=f'dot-s1/{N}/'
