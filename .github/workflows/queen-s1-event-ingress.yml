@@ -202,7 +202,7 @@ jobs:
           ROUTE: ${{ steps.route.outputs.json }}
 
       - name: Refresh independent free-tier proof for bounded HIVE WAKE
-        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && fromJSON(steps.event.outputs.json).payload.kind == 'queen.hive.wake.canary'
+        if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true' && (fromJSON(steps.event.outputs.json).payload.kind == 'queen.hive.wake.canary' || fromJSON(steps.event.outputs.json).payload.kind == 'queen.hive.wake.project-task')
         shell: bash
         env:
           EVENT_JSON: ${{ steps.event.outputs.json }}
@@ -232,7 +232,7 @@ jobs:
           CORRELATION="$(jq -r '.correlation_id // .id' <<<"$EVENT_JSON")"
           DATA="$(jq -c '.payload // {}' <<<"$EVENT_JSON")"
 
-          if jq -e '.kind=="queen.hive.wake.canary"' <<<"$DATA" >/dev/null; then
+          if jq -e '.kind=="queen.hive.wake.canary" or .kind=="queen.hive.wake.project-task"' <<<"$DATA" >/dev/null; then
             test "$ACTION" = queen.cognitive_cycle
             test "$GITHUB_RUN_ATTEMPT" = 1
             test -n "$CF_ACCESS_CLIENT_ID" && test -n "$CF_ACCESS_CLIENT_SECRET" && test -n "$HIVE_RUNTIME_BEARER_TOKEN"
@@ -245,6 +245,15 @@ jobs:
             BODY="$(jq -cn --arg c "$CORRELATION" --argjson data "$DATA" --argjson run "$GITHUB_RUN_ID" --slurpfile quota "$RUNNER_TEMP/hive-wake-free-quota.json" '{action:"queen.cognitive_cycle",correlation_id:$c,data:$data,relay_run_id:$run,wake_quota:$quota[0]}')"
             CODE="$(curl -sS --max-time 110 -o "$RUNNER_TEMP/hive-wake-result.json" -w '%{http_code}' -X POST 'https://hive-alveare.pages.dev/api/queen-state' -H 'Content-Type: application/json' -H "CF-Access-Client-Id: $CF_ACCESS_CLIENT_ID" -H "CF-Access-Client-Secret: $CF_ACCESS_CLIENT_SECRET" -H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN" -d "$BODY")"
             test "$CODE" = 200 || { echo WAKE_EXECUTION_DENIED_OR_UNCERTAIN; exit 32; }
+            if jq -e '.kind=="queen.hive.wake.project-task"' <<<"$DATA" >/dev/null; then
+              test "$GENERATION" = 1
+              jq -e '.ok==true and .kind=="queen.hive.wake.project-task" and .generation==1 and .model_calls==1 and .qualification_only==false and .task_read_only==true and .project_writes==false and .paid_fallback==false and (.checkpoint_id|type=="string") and (.output_sha256|test("^[a-f0-9]{64}$"))' "$RUNNER_TEMP/hive-wake-result.json" >/dev/null
+              echo WAKE_REAL_PROJECT_TASK_CHECKPOINT_VERIFIED
+              echo "scoped_terminal=true" >> "$GITHUB_OUTPUT"
+              echo "complete=true" >> "$GITHUB_OUTPUT"
+              rm -f "$RUNNER_TEMP/hive-wake-result.json" "$RUNNER_TEMP/hive-wake-free-quota.json"
+              exit 0
+            fi
             jq -e --argjson n "$GENERATION" '.ok==true and .kind=="queen.hive.wake.canary" and .generation==$n and .model_calls==1 and .qualification_only==true and .project_writes==false and .paid_fallback==false and (.checkpoint_id|type=="string") and (.output_sha256|test("^[a-f0-9]{64}$")) and .continuity_verified==($n==2)' "$RUNNER_TEMP/hive-wake-result.json" >/dev/null
             if [ "$GENERATION" = 1 ]; then
               echo "wake_next=$MISSION" >> "$GITHUB_OUTPUT"

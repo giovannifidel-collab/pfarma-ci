@@ -8,6 +8,11 @@ on:
     paths: ['.github/workflows/queen-owner-seven-day-mandate-v1.yml']
   workflow_dispatch:
     inputs:
+      approve_hive_wake_giovanni:
+        description: 'Owner: one read-only real Training OS CI review; no project writes, deployment, merge or paid AI'
+        type: boolean
+        required: false
+        default: false
       approve_hive_wake_canary:
         description: 'Owner: qualify exactly two HIVE-only cloud continuation events; no project writes, deployment, merge or paid AI'
         type: boolean
@@ -79,7 +84,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = hive-wake/cloud-s1-qualification ]; then
+          if [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = hive-wake/giovanni-task-relay ]; then
+            git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-owner-seven-day-mandate-v1.yml' '.github/workflows/queen-s1-event-ingress.yml') -
+          elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = hive-wake/cloud-s1-qualification ]; then
             git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-owner-seven-day-mandate-v1.yml' '.github/workflows/queen-s1-event-ingress.yml' 'tools/test_validate_public_repo.py' 'tools/validate_public_repo.py') -
           elif [ "${GITHUB_HEAD_REF:-${GITHUB_REF_NAME:-}}" = convergence/owner-integrated-mandate-20261128 ]; then
             git diff --name-only origin/main...HEAD | sort | diff -u <(printf '%s\n' '.github/workflows/queen-convergence-field-isolated-ci.yml' '.github/workflows/queen-owner-seven-day-mandate-v1.yml') -
@@ -99,7 +106,7 @@ jobs:
           grep -Fq 'no_auto_merge' .github/workflows/queen-owner-seven-day-mandate-v1.yml
           echo S12_OWNER_7DAY_SIGNER_SOURCE_ONLY=PASS
       - name: WAKE relay source-only syntax checks
-        if: github.head_ref == 'hive-wake/cloud-s1-qualification'
+        if: github.head_ref == 'hive-wake/cloud-s1-qualification' || github.head_ref == 'hive-wake/giovanni-task-relay'
         shell: bash
         run: |
           set -euo pipefail
@@ -129,8 +136,8 @@ jobs:
           import pathlib, os, subprocess, tempfile
           source=pathlib.Path('.github/workflows/queen-owner-seven-day-mandate-v1.yml').read_text()
           section=source.split('\n  record-f7-disposition:\n',1)[1]
-          assert "if: github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && (inputs.record_f7_recovery_disposition == true || inputs.recover_f7_once == true)" in section
-          assert "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && inputs.record_f7_recovery_disposition != true && ((inputs.recover_f7_once && needs.record-f7-disposition.result == 'success') || (!inputs.recover_f7_once && needs.record-f7-disposition.result == 'skipped'))" in source
+          assert "if: github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && inputs.approve_hive_wake_giovanni != true && (inputs.record_f7_recovery_disposition == true || inputs.recover_f7_once == true)" in section
+          assert "if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && inputs.approve_hive_wake_giovanni != true && inputs.record_f7_recovery_disposition != true && ((inputs.recover_f7_once && needs.record-f7-disposition.result == 'success') || (!inputs.recover_f7_once && needs.record-f7-disposition.result == 'skipped'))" in source
           assert section.count("method:'POST'")==1
           assert "action:'record-f7-recovery-disposition'" in section
           assert 'transition-family-convergence' not in section and 'generate-family-sandbox' not in section
@@ -175,7 +182,7 @@ jobs:
           PY
   sign-owner:
     needs: record-f7-disposition
-    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && inputs.record_f7_recovery_disposition != true && ((inputs.recover_f7_once && needs.record-f7-disposition.result == 'success') || (!inputs.recover_f7_once && needs.record-f7-disposition.result == 'skipped'))
+    if: always() && !cancelled() && github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && inputs.approve_hive_wake_giovanni != true && inputs.record_f7_recovery_disposition != true && ((inputs.recover_f7_once && needs.record-f7-disposition.result == 'success') || (!inputs.recover_f7_once && needs.record-f7-disposition.result == 'skipped'))
     runs-on: ubuntu-latest
     timeout-minutes: 18
     environment: pfarma-ci-trusted
@@ -694,7 +701,7 @@ jobs:
 
   sign-hive-wake:
     name: HIVE WAKE — signed two-turn qualification
-    if: github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary == true && inputs.record_f7_recovery_disposition != true && inputs.recover_f7_once != true && inputs.approve_f7_family_transition != true && inputs.approve_seven_day_owner_mandate != true && inputs.revoke_existing_mandate != true && inputs.approve_convergence_mandate != true && inputs.revoke_convergence_mandate != true
+    if: github.event_name == 'workflow_dispatch' && ((inputs.approve_hive_wake_canary == true && inputs.approve_hive_wake_giovanni != true) || (inputs.approve_hive_wake_giovanni == true && inputs.approve_hive_wake_canary != true)) && inputs.record_f7_recovery_disposition != true && inputs.recover_f7_once != true && inputs.approve_f7_family_transition != true && inputs.approve_seven_day_owner_mandate != true && inputs.revoke_existing_mandate != true && inputs.approve_convergence_mandate != true && inputs.revoke_convergence_mandate != true
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: pfarma-ci-trusted
@@ -739,6 +746,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          GIO_TASK: ${{ inputs.approve_hive_wake_giovanni }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.CF_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
         run: |
@@ -752,21 +760,23 @@ jobs:
           if(!r.ok)deny();
           const token=(await r.json()).value;
           if(typeof token!=='string'||token.length<300)deny();
-          const body={action:'register-wake-canary',run_id:Number(e.GITHUB_RUN_ID),run_attempt:Number(e.GITHUB_RUN_ATTEMPT),public_sha:e.GITHUB_SHA};
+          const gio=e.GIO_TASK==='true';
+          const kind=gio?'queen.hive.wake.project-task':'queen.hive.wake.canary';
+          const body={action:gio?'register-wake-giovanni':'register-wake-canary',run_id:Number(e.GITHUB_RUN_ID),run_attempt:Number(e.GITHUB_RUN_ATTEMPT),public_sha:e.GITHUB_SHA};
           const res=await fetch('https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=wake-canary',{method:'POST',redirect:'error',
             headers:{'CF-Access-Client-Id':e.CF_ACCESS_CLIENT_ID,'CF-Access-Client-Secret':e.CF_ACCESS_CLIENT_SECRET,'X-Queen-CI-OIDC':token,'content-type':'application/json'},body:JSON.stringify(body)});
           const x=await res.json().catch(()=>null);
-          if(!res.ok||x?.decision!=='SIGNED_HIVE_WAKE_CANARY_ONLY'||x.ok!==true||x.owner_run_id!==body.run_id||
-             x.max_model_calls!==2||x.model_calls!==0||x.paid_fallback!==false||x.project_writes!==false||x.auto_merge!==false||x.auto_deploy!==false||
+          if(!res.ok||x?.decision!==(gio?'SIGNED_HIVE_WAKE_GIOVANNI_READ_ONLY':'SIGNED_HIVE_WAKE_CANARY_ONLY')||x.kind!==kind||x.ok!==true||x.owner_run_id!==body.run_id||
+             x.max_model_calls!==(gio?1:2)||x.model_calls!==0||x.paid_fallback!==false||x.project_writes!==false||x.auto_merge!==false||x.auto_deploy!==false||
              !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x.mission_id||''))deny();
-          const payload={event_type:'queen-cycle',client_payload:{schema:'hive.event.v1',correlation_id:'hive-wake-'+x.mission_id+'-1',hop:0,max_hops:2,data:{kind:'queen.hive.wake.canary',mission_id:x.mission_id,generation:1}}};
+          const payload={event_type:'queen-cycle',client_payload:{schema:'hive.event.v1',correlation_id:'hive-wake-'+x.mission_id+'-1',hop:0,max_hops:gio?1:2,data:{kind,mission_id:x.mission_id,generation:1}}};
           const dispatch=await fetch('https://api.github.com/repos/giovannifidel-collab/pfarma-ci/dispatches',{method:'POST',redirect:'error',
             headers:{authorization:'Bearer '+e.GH_TOKEN,accept:'application/vnd.github+json','content-type':'application/json','user-agent':'HIVE-WAKE-S1'},body:JSON.stringify(payload)});
           if(dispatch.status!==204)deny();
           console.log('WAKE_T1_DISPATCHED_NOT_EXECUTION_PROOF');
           JS
   record-f7-disposition:
-    if: github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && (inputs.record_f7_recovery_disposition == true || inputs.recover_f7_once == true)
+    if: github.event_name == 'workflow_dispatch' && inputs.approve_hive_wake_canary != true && inputs.approve_hive_wake_giovanni != true && (inputs.record_f7_recovery_disposition == true || inputs.recover_f7_once == true)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: pfarma-ci-trusted
