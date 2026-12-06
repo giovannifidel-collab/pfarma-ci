@@ -1,8 +1,8 @@
 {
   "version": 1,
   "project": "pfarma-social",
-  "source_ref": "c10bc37b9b5ad245abbd59e6d8f145cc276b3027",
-  "bundle_sha256": "446493c58d89b4e9cd4077b55a01ba18c84af3616a418937124fb1cdab6fce0d",
+  "source_ref": "7c02576186c0ec01894aa7cc5dfb993b3e6eedc2",
+  "bundle_sha256": "929a421ff62e5b05c04a7cc43549cdbabcd57e9dc39af45d50214f461f1181bb",
   "result": "passed",
-  "checked_at": "2026-12-06T16:30:39.104284+00:00"
+  "checked_at": "2026-12-06T16:37:24.049522+00:00"
 }
