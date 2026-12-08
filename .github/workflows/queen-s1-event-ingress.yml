@@ -7,7 +7,7 @@ on:
 permissions:
   contents: write
   issues: write
-  pull-requests: read
+  pull-requests: write
 jobs:
   dot-s1-standing-publisher:
     if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.actor_id == '305755860' && github.run_attempt == 1
