@@ -1,88 +1,23 @@
+# Install only on the dedicated relay branch, never on main.
 name: Queen S1 Event Ingress
 on:
   push:
-    branches: [ "dot/s1-family-cloud-93a55b88" ]
-    paths:
-      - "dot-s1/93a55b880003cf058dfc0839684cebc4/stage-*.json"
+    branches: ['dot/s1-standing-relay-v1']
+    paths: ['dot-s1/*/stage-1.json']
 permissions:
   contents: write
   issues: write
-  pull-requests: write
-  actions: read
-concurrency:
-  group: dot-s1-93a55b880003cf058dfc0839684cebc4
-  cancel-in-progress: false
+  pull-requests: read
 jobs:
-  dot-s1-staging-publisher:
+  dot-s1-standing-publisher:
     if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.actor_id == '305755860' && github.run_attempt == 1
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Validate, claim and publish exactly one relay signal
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - run: python3 tools/s1-standing-publisher.py
         env:
           GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -eu
-          python3 - <<'PY'
-          import base64, json, os, re, time, urllib.request
-          repo, branch, pr, owner = 'giovannifidel-collab/pfarma-ci', 'dot/s1-family-cloud-93a55b88', 1429, 305755860
-          nonce, expires = '93a55b880003cf058dfc0839684cebc4', 1796682039
-          prefix = f'dot-s1/{nonce}/'
-          run = int(os.environ['GITHUB_RUN_ID'])
-          head = os.environ['GITHUB_SHA']
-          token = os.environ['GH_TOKEN']
-          url = f'https://api.github.com/repos/{repo}/'
-          def demand(ok):
-              if not ok: raise SystemExit('S1 staging: proof denied; no automatic retry')
-          def api(path, method='GET', value=None):
-              req=urllib.request.Request(url+path, data=None if value is None else json.dumps(value).encode(), method=method, headers={'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json','Content-Type':'application/json','User-Agent':'hive-s1-dot-staging'})
-              with urllib.request.urlopen(req,timeout=12) as res: return json.load(res)
-          def file(path, ref):
-              doc=api('contents/'+path+'?ref='+ref)
-              return json.loads(base64.b64decode(doc['content']))
-          def create(path, value):
-              api('contents/'+path, 'PUT', dict(branch=branch,message='S1 staging durable claim',content=base64.b64encode(json.dumps(value,sort_keys=True).encode()).decode()))
-          def fresh():
-              demand(int(time.time()) < expires)
-              grant=file(prefix+'grant.json',branch)
-              demand(grant=={'nonce':nonce,'expires':expires,'enabled':True})
-          fresh()
-          with open(os.environ["GITHUB_EVENT_PATH"], encoding="utf-8") as source:
-              event=json.load(source)
-          demand(event['repository']['full_name']==repo and event['repository']['id']==1308677897 and event['ref']=='refs/heads/'+branch and event['sender']['id']==owner and event['after']==head and not event.get('forced') and len(event['commits'])==1)
-          commit=api('commits/'+head)
-          files=commit.get('files',[])
-          demand(len(files)==1 and files[0]['status']=='added' and commit['sha']==head)
-          path=files[0]['filename']
-          match=re.fullmatch(re.escape(prefix)+r'stage-([1-9][0-9]{0,8})\.json',path)
-          demand(match is not None)
-          phase=int(match[1])
-          inbox_head='e1ecac7d66c488893454f0a8c506bcfbd6265aa1'
-          inp=file(path,head)
-          demand(inp['nonce']==nonce and inp['phase']==phase and inp['expires']==expires and inp['target_pr']==pr)
-          pull=api(f'pulls/{pr}')
-          demand(pull['draft'] and pull['state']=='open' and pull['user']['id']==owner and pull['head']['sha']==inbox_head)
-          demand(type(inp.get('phase')) is int)
-          if phase==1:
-              demand(set(inp)=={'nonce','phase','expires','target_pr'})
-          else:
-              demand(set(inp)=={'nonce','phase','expires','target_pr','parent','t1'})
-              parent=inp['parent']
-              demand(type(parent) is str and re.fullmatch(r'[0-9a-f]{40}',parent)
-                     and len(commit['parents'])==1 and commit['parents'][0]['sha']==parent)
-              t1=inp['t1']
-              demand(set(t1)=={'nonce','phase','run','comment','delivery','comment_at','head','checkpoint'} and t1['nonce']==nonce and t1['phase']==phase-1 and type(t1['run']) is int and type(t1['comment']) is int and re.fullmatch(r'[0-9a-f-]{36}',t1['delivery']) and re.fullmatch(r'[0-9a-f-]{36}',t1['checkpoint']))
-              demand(file(prefix+f'receipt-{phase-1}.json',parent)==t1)
-              claim=file(prefix+f'claim-{phase-1}.json',parent)
-              first=api(f"actions/runs/{t1['run']}")
-              c=api(f"issues/comments/{t1['comment']}")
-              demand(claim['nonce']==nonce and claim['phase']==phase-1 and claim['target_pr']==pr and claim['run']==t1['run'] and first['id']==claim['run'] and first['head_sha']==claim['head']==t1['head'] and first['head_branch']==branch and first['event']=='push' and first['conclusion']=='success' and first['run_attempt']==1 and first['actor']['id']==owner and first['path']=='.github/workflows/queen-s1-event-ingress.yml')
-              demand(c['issue_url']==url+f'issues/{pr}' and c['id']==t1['comment'] and c['user']['id']==41898282 and c['user']['type']=='Bot' and c['created_at']==c['updated_at']==t1['comment_at'] and c['body']==f"HIVE-DOT-V3:{nonce}:{phase-1}:{t1['run']}")
-          fresh()
-          create(prefix+f'claim-{phase}.json',dict(nonce=nonce,phase=phase,run=run,head=head,target_pr=pr,expires=expires))
-          fresh()
-          c=api(f'issues/{pr}/comments','POST',dict(body=f'HIVE-DOT-V3:{nonce}:{phase}:{run}'))
-          demand(c['user']['id']==41898282 and c['user']['type']=='Bot')
-          print(f'S1_DOT_V3_PUBLISHER_RECEIPT phase={phase} run={run} comment={c["id"]}')
-          PY
