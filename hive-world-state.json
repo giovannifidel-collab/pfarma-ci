@@ -1,15 +1,15 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-10T21:50:13.128Z",
-  "state_fingerprint": "6c65ebd92c43b7de1d3df98230294de8ea8480e838d09cf12553b7c448c34c35",
+  "generated_at": "2026-12-10T22:00:45.336Z",
+  "state_fingerprint": "f1ba6362b069bdf376fecb7318bfc1abb232b58fe98e704ae94550a04661e2eb",
   "policy": "authoritative-source-first",
   "privacy": "sanitized allowlist; gio-OS private source never materialized in global HIVE sync; no credentials or user data published",
   "cadence_minutes": 15,
   "coverage": {
-    "source_backed_projects": 8,
-    "source_available": 8,
-    "runtime_checks": 7,
-    "runtimes_reachable": 7
+    "source_backed_projects": 7,
+    "source_available": 7,
+    "runtime_checks": 6,
+    "runtimes_reachable": 5
   },
   "projects": {
     "hive": {
@@ -19,7 +19,7 @@
         "ref": "main",
         "available": true,
         "sha": "b37615017716cd63ae3ac7dbe286178f81c2b2aa",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "version": null,
         "progress": null,
         "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
@@ -30,9 +30,9 @@
           "role": "primary",
           "reachable": true,
           "http_status": 302,
-          "latency_ms": 212,
+          "latency_ms": 214,
           "summary": null,
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "observed_at": "2026-12-10T22:00:45.336Z"
         }
       ],
       "sync_depth": "source+runtime+control-state"
@@ -44,7 +44,7 @@
         "ref": "main",
         "available": true,
         "sha": "8d8922171bfdc3554cb7786d08b3594ec681f59a",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "version": "1.7.0",
         "progress": null,
         "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
@@ -53,14 +53,11 @@
         {
           "url": "https://giochem-cloud.project-giovanni.workers.dev/api/health",
           "role": "primary",
-          "reachable": true,
-          "http_status": 200,
-          "latency_ms": 4021,
-          "summary": {
-            "status": "ok",
-            "version": "1.7.0-cloudflare-hive"
-          },
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "reachable": false,
+          "http_status": null,
+          "latency_ms": 9000,
+          "error": "The operation was aborted due to timeout",
+          "observed_at": "2026-12-10T22:00:45.336Z"
         }
       ],
       "sync_depth": "source+runtime+scientific-control-state"
@@ -72,7 +69,7 @@
         "ref": "main",
         "available": true,
         "sha": "1d460184944355ed2d4b375bfe03b35a70c7aa41",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "version": null,
         "progress": null,
         "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
@@ -83,9 +80,9 @@
           "role": "primary",
           "reachable": true,
           "http_status": 303,
-          "latency_ms": 1483,
+          "latency_ms": 1603,
           "summary": null,
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "observed_at": "2026-12-10T22:00:45.336Z"
         }
       ],
       "sync_depth": "source+runtime+business-control-state"
@@ -97,7 +94,7 @@
         "ref": "main",
         "available": true,
         "sha": "31103989996a664dff385896143dccd03072cdf6",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "version": null,
         "progress": {
           "phase": "software-complete-release-candidate",
@@ -114,7 +111,7 @@
           "reachable": null,
           "status": "human-gated",
           "target": "Xiaomi Redmi Note 7 lavender",
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "observed_at": "2026-12-10T22:00:45.336Z"
         }
       ],
       "sync_depth": "sanitized-source-state+build-state+certification-state"
@@ -126,7 +123,7 @@
         "ref": "agent/bootstrap-family-cloud",
         "available": true,
         "sha": "f9edfc48dc48f76264d8c587aed765d950b18d81",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "version": "1.1.4",
         "progress": null,
         "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
@@ -137,9 +134,9 @@
           "role": "primary",
           "reachable": true,
           "http_status": 200,
-          "latency_ms": 52,
+          "latency_ms": 102,
           "summary": null,
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "observed_at": "2026-12-10T22:00:45.336Z"
         }
       ],
       "sync_depth": "source+runtime+storage-control-state"
@@ -151,7 +148,7 @@
         "ref": "main",
         "available": true,
         "sha": "bf84dbc61f1e51b6fd855e3f15f752634e5a6c96",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "version": "1.0.0",
         "progress": null,
         "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
@@ -162,18 +159,18 @@
           "role": "primary",
           "reachable": true,
           "http_status": 307,
-          "latency_ms": 799,
+          "latency_ms": 884,
           "summary": null,
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "observed_at": "2026-12-10T22:00:45.336Z"
         },
         {
           "url": "https://project-giovanni.project-giovanni.workers.dev",
           "role": "standby",
           "reachable": true,
           "http_status": 307,
-          "latency_ms": 303,
+          "latency_ms": 441,
           "summary": null,
-          "observed_at": "2026-12-10T21:49:49.250Z"
+          "observed_at": "2026-12-10T22:00:45.336Z"
         }
       ],
       "sync_depth": "source+runtime+application-control-state"
@@ -183,7 +180,7 @@
         "kind": "hive-strategic-state",
         "available": true,
         "sha": null,
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "provenance": "HIVE_CONTROL_PLANE"
       },
       "runtime": [],
@@ -195,8 +192,8 @@
         "repo": "giovannifidel-collab/pfarma-ci",
         "ref": "main",
         "available": true,
-        "sha": "d3678b48a357c37a0c48d056ff63ad0b38f04876",
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "sha": "869e858400e591ed16df13411920bf5df54445ae",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "provenance": "PUBLIC_CI_FABRIC"
       },
       "runtime": [],
@@ -207,35 +204,11 @@
         "kind": "hive-strategic-state",
         "available": true,
         "sha": null,
-        "observed_at": "2026-12-10T21:49:49.250Z",
+        "observed_at": "2026-12-10T22:00:45.336Z",
         "provenance": "HIVE_CONTROL_PLANE"
       },
       "runtime": [],
       "sync_depth": "control-state"
-    },
-    "hive-field": {
-      "source": {
-        "kind": "github-private",
-        "repo": "giovannifidel-collab/hive-field",
-        "ref": "main",
-        "available": true,
-        "sha": "899fa9771498ce79ff39973b88d8991c7ca2d754",
-        "observed_at": "2026-12-10T21:50:13.128Z",
-        "version": "9.14.0",
-        "progress": null,
-        "provenance": "AUTHENTICATED_PRIVATE_CHECKOUT"
-      },
-      "runtime": [
-        {
-          "url": "https://hive-field-v8.vercel.app/",
-          "role": "primary",
-          "reachable": true,
-          "http_status": 200,
-          "latency_ms": 422,
-          "observed_at": "2026-12-10T21:50:13.128Z"
-        }
-      ],
-      "sync_depth": "source+runtime+field-control-state"
     }
   }
 }
