@@ -1,0 +1,53 @@
+name: Queen strategic intent
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Record or revoke strategic intent only. No execution rights.
+        type: choice
+        options: [inspect, record, revoke]
+        default: inspect
+        required: true
+      expected_run:
+        description: Last receipt run ID or 0 for first registration
+        type: string
+        default: '0'
+        required: true
+permissions:
+  contents: read
+  id-token: write
+concurrency:
+  group: queen-strategic-intent
+  cancel-in-progress: false
+jobs:
+  owner:
+    if: github.actor == 'giovannifidel-collab' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: pfarma-ci-trusted
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Verify and record non-executing intent
+        env:
+          ACTION: ${{ inputs.action }}
+          PRIOR: ${{ inputs.expected_run }}
+          CLIENT: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          const e=process.env;
+          if(!/^(0|[1-9][0-9]*)$/.test(e.PRIOR)||!e.CLIENT||!e.SECRET)throw Error('invalid input');
+          const url=new URL(e.ACTIONS_ID_TOKEN_REQUEST_URL);
+          if(url.protocol!=='https:')throw Error('invalid issuer');
+          url.searchParams.set('audience','hive-queen-strategic-intent-v1');
+          const id=await fetch(url,{headers:{authorization:'Bearer '+e.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error'});
+          const token=(await id.json()).value;
+          if(!id.ok||!token)throw Error('OIDC unavailable');
+          const r=await fetch('https://hive-alveare.pages.dev/api/queen-owner-seven-day-mandate?view=strategic-intent',{
+            method:'POST',redirect:'error',headers:{'content-type':'application/json','CF-Access-Client-Id':e.CLIENT,
+            'CF-Access-Client-Secret':e.SECRET,'X-Queen-CI-OIDC':token},
+            body:JSON.stringify({action:e.ACTION,expected_run:Number(e.PRIOR),run_id:Number(e.GITHUB_RUN_ID),run_attempt:1,public_sha:e.GITHUB_SHA})});
+          if(!r.ok)throw Error('intent refused '+r.status);
+          const v=await r.json();
+          if(v.execution_authorized!==false||v.permission_granted!==false||v.ok!==true)throw Error('invalid receipt');
+          console.log('Intent',v.status,'receipt run',v.owner_run_id,'digest',v.digest);
+          JS
