@@ -23,6 +23,12 @@ on:
       - queen-cycle
   workflow_dispatch:
     inputs:
+      q0_history:
+        description: Run once on main to index and verify two historical receipts. No product changes.
+        type: choice
+        options: [disabled, index-and-verify]
+        default: disabled
+        required: false
       event_json:
         description: 'Canonical hive.event.v1 envelope; optional for self-test'
         required: false
@@ -36,7 +42,50 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  q0-history:
+    if: github.event_name == 'workflow_dispatch' && inputs.q0_history == 'index-and-verify' && inputs.event_json == '' && github.ref == 'refs/heads/main' && github.actor == 'giovannifidel-collab' && github.run_attempt == 1
+    permissions:
+      contents: read
+      id-token: write
+    environment: pfarma-ci-trusted
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: queen-q0-history-once-v1
+      cancel-in-progress: false
+    steps:
+      - name: Index historical evidence then independently read back and verify
+        env:
+          CLIENT: ${{ secrets.CF_ACCESS_CLIENT_ID }}
+          SECRET: ${{ secrets.CF_ACCESS_CLIENT_SECRET }}
+        run: |
+          node --input-type=module <<'JS'
+          const e=process.env;
+          if(!e.CLIENT||!e.SECRET)throw Error('Missing Access binding');
+          const url=new URL(e.ACTIONS_ID_TOKEN_REQUEST_URL);
+          if(url.protocol!=='https:')throw Error('Invalid issuer');
+          url.searchParams.set('audience','hive-queen-q0-history-v1');
+          let previous=null;
+          for(const phase of ['index','verify']){
+            const id=await fetch(url,{headers:{authorization:'Bearer '+e.ACTIONS_ID_TOKEN_REQUEST_TOKEN},redirect:'error'});
+            const token=(await id.json()).value;
+            if(!id.ok||!token)throw Error('OIDC unavailable');
+            const r=await fetch('https://hive-alveare.pages.dev/api/queen-q0-history',{
+              method:'POST',redirect:'error',headers:{'content-type':'application/json','CF-Access-Client-Id':e.CLIENT,
+              'CF-Access-Client-Secret':e.SECRET,'X-Queen-CI-OIDC':token},
+              body:JSON.stringify({phase,previous,run:Number(e.GITHUB_RUN_ID),sha:e.GITHUB_SHA})});
+            if(!r.ok)throw Error('Q0 '+phase+' refused '+r.status);
+            const v=await r.json();
+            if(v.ok!==true||v.phase!==phase||v.count!==2||v.run!==Number(e.GITHUB_RUN_ID)||v.previous!==previous||
+              v.project_writes!==false||v.permission_granted!==false||v.paid_fallback!==false||
+              !/^[a-f0-9]{64}$/.test(v.digest))throw Error('Invalid receipt');
+            previous=v.digest;
+            console.log('Q0',phase,'PASS',previous);
+          }
+          JS
+
   route:
+    if: github.event_name != 'workflow_dispatch' || inputs.q0_history != 'index-and-verify'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment: pfarma-ci-trusted
