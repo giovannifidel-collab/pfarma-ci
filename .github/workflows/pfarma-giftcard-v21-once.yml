@@ -1,0 +1,28 @@
+name: PFarma Gift Card V2.1 exact one-resource release
+on:
+  push:
+    branches: [giftcard-v21-once-20261216]
+    paths: ['.github/workflows/pfarma-giftcard-v21-once.yml']
+permissions:
+  contents: read
+concurrency:
+  group: pfarma-giftcard-v21-one-resource
+  cancel-in-progress: false
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout exact private PFarma release source
+        uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/pfarma-cloud
+          ref: 6ade8c264469cd823f79b7327dbee28eac26f8e1
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+      - name: Validate exact revision
+        run: test "$(git rev-parse HEAD)" = "6ade8c264469cd823f79b7327dbee28eac26f8e1"
+      - name: Scope-limited preflight, additive migration, guarded content-only release
+        env:
+          PFARMA_CF_TOKEN: ${{ secrets.PFARMA_CLOUDFLARE_API_TOKEN || secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 giftcard/release/deploy_v21.py
