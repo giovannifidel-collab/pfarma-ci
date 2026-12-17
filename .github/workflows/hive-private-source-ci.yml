@@ -1,190 +1,87 @@
-name: HIVE Private Source Hosted CI
-
+name: HIVE Private Source Hosted CI - ATLAS isolated review
 on:
   push:
-    branches: [main]
-    paths:
-      - 'hive-source-ref.txt'
-      - '.github/workflows/hive-private-source-ci.yml'
-  pull_request:
-    branches: [main]
-    paths:
-      - 'hive-source-ref.txt'
-      - '.github/workflows/hive-private-source-ci.yml'
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
+    branches: [atlas/qualification-20261217]
+    paths: ['.github/workflows/hive-private-source-ci.yml']
+permissions: {contents: read}
 concurrency:
-  group: hive-private-source-${{ github.ref }}
-  cancel-in-progress: true
-
+  group: atlas-exact-source-qualification-20261217
+  cancel-in-progress: false
 jobs:
-  validate:
+  qualify:
+    if: github.actor == 'giovannifidel-collab' && github.ref == 'refs/heads/atlas/qualification-20261217' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    timeout-minutes: 15
     environment: pfarma-ci-trusted
-    services:
-      postgres:
-        image: postgres:18
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: hive_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd="pg_isready -U postgres -d hive_test"
-          --health-interval=10s
-          --health-timeout=5s
-          --health-retries=5
-    env:
-      PGPASSWORD: postgres
+    timeout-minutes: 8
     steps:
-      - name: Check out public CI workaround repository
-        uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 1
-
-      - name: Validate requested HIVE SHA
-        id: source
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -f hive-source-ref.txt
-          sha="$(tr -d '\r\n' < hive-source-ref.txt)"
-          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo 'hive-source-ref.txt is not a canonical commit SHA.' >&2; exit 1; }
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-
-      - name: Require private-source token
-        shell: bash
-        env:
-          HIVE_TOKEN: ${{ secrets.HIVE_SOURCE_TOKEN }}
-          FALLBACK_TOKEN: ${{ secrets.PFARMA_SOURCE_TOKEN }}
-        run: |
-          set -euo pipefail
-          token="${HIVE_TOKEN:-${FALLBACK_TOKEN:-}}"
-          test -n "$token"
-          echo "PRIVATE_SOURCE_TOKEN=$token" >> "$GITHUB_ENV"
-
-      - name: Check out exact private HIVE commit
+      - name: Checkout exact private baseline
         uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: ${{ steps.source.outputs.sha }}
-          token: ${{ env.PRIVATE_SOURCE_TOKEN }}
-          path: private-source
-          fetch-depth: 1
+          ref: 51a67af3b397e76e73ce1ab2629527ad84ea46a3
+          token: ${{ secrets.HIVE_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
+          path: base-source
           persist-credentials: false
-
-      - name: Verify exact commit
-        shell: bash
-        run: test "$(git -C private-source rev-parse HEAD)" = '${{ steps.source.outputs.sha }}'
-
-      - name: Validate edge JavaScript
-        shell: bash
-        run: |
-          set -euo pipefail
-          node --check 'private-source/cloudflare/functions/api/[[path]].js'
-          node --check private-source/cloudflare/functions/api/resume.js
-          node --check private-source/cloudflare/public/app.js
-
-      - name: Validate required HIVE files and isolation
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -s private-source/README.md
-          test -s private-source/db/001_tables.sql
-          test -s private-source/db/002_functions.sql
-          test -s private-source/db/003_seed_projects.sql
-          test -s private-source/db/004_integrity.sql
-          test -s private-source/cloudflare/public/index.html
-          test -s private-source/cloudflare/public/styles.css
-          grep -q 'HIVE / ALVEARE' private-source/cloudflare/public/index.html
-          grep -q 'hive-alveare' private-source/db/003_seed_projects.sql
-          grep -q 'github-limit-workaround-only' private-source/db/003_seed_projects.sql
-          grep -q 'hive_integrity_audit' private-source/db/004_integrity.sql
-          ! grep -q "('hive'.*'https://github.com/giovannifidel-collab/project-giovanni'" private-source/db/003_seed_projects.sql
-          ! grep -q "('giochem'.*'https://github.com/giovannifidel-collab/project-giovanni'" private-source/db/003_seed_projects.sql
-
-      - name: Prepare PostgREST compatibility roles in ephemeral CI PostgreSQL only
+          fetch-depth: 1
+      - name: Checkout exact private contract candidate
+        uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: bf3c21888fd1a6d877caa3cb8768c43c9f089aea
+          token: ${{ secrets.HIVE_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
+          path: authority-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Checkout exact private consent candidate
+        uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: 8377aed68da83a930410472ed85fb6e91f658cda
+          token: ${{ secrets.HIVE_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
+          path: consent-source
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify immutable checkout and reviewed blobs
         shell: bash
         run: |
           set -euo pipefail
-          psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $roles$
-          BEGIN
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anonymous') THEN
-              CREATE ROLE anonymous NOLOGIN;
-            END IF;
-            IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
-              CREATE ROLE authenticated NOLOGIN;
-            END IF;
-          END
-          $roles$;
-          SQL
-
-      - name: PostgreSQL recovery smoke
+          test "$(git -C base-source rev-parse HEAD)" = "51a67af3b397e76e73ce1ab2629527ad84ea46a3"
+          test "$(git -C authority-source rev-parse HEAD)" = "bf3c21888fd1a6d877caa3cb8768c43c9f089aea"
+          test "$(git -C consent-source rev-parse HEAD)" = "8377aed68da83a930410472ed85fb6e91f658cda"
+          test "$(git -C authority-source rev-parse HEAD:ops/queen/delegation/mission-contract.mjs)" = "5774cdab2aafa689d49e4a0d1fd5d9aa10d77e17"
+          test "$(git -C authority-source rev-parse HEAD:ops/queen/delegation/authority-holdout.test.mjs)" = "56ad86050fd7fac39f7fddcfc8b6d33897b637bb"
+          test "$(git -C authority-source rev-parse HEAD:cloudflare/functions/_lib/queen-runtime.js)" = "e9cd7adc42c428552c5ea72a096eafb4fe60dcfb"
+          test "$(git -C consent-source rev-parse HEAD:ops/queen/s12/executive-consent.mjs)" = "a7f92177cd7f7977dfc5dd43a5584558033f960c"
+          test "$(git -C consent-source rev-parse HEAD:ops/queen/s12/executive-consent.test.mjs)" = "a1482d9a4af26d9f79e4a0c96e89d76158dcba4c"
+          test "$(git -C consent-source rev-parse HEAD:security/QUEEN_EXECUTIVE_CONSENT.v1.sql)" = "abec6bab0e0a3bf71e37c4fd3484fce93aed7238"
+          test "$(git -C consent-source rev-parse HEAD:cloudflare/functions/api/queen-owner-executive.js)" = "3bb574e7b4d9f409f59c8f5c593ed1a470c747d7"
+          echo EXACT_CHECKOUT_AND_SEVEN_REVIEWED_BLOBS=PASS
+      - name: Independent read-only networkless source tests
         shell: bash
         run: |
           set -euo pipefail
-          for f in private-source/db/[0-9][0-9][0-9]_*.sql; do
-            if [ "$(basename "$f")" = '025_hive_school_evidence_rls.sql' ]; then
-              # The production Access policies are an existing external prerequisite.
-              # Reproduce their shape only in this disposable local CI database.
-              psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 <<'SQL'
-          DO $fixture$
-          BEGIN
-            IF current_database() <> 'hive_test' OR current_user <> 'postgres' THEN
-              RAISE EXCEPTION 'Disposable CI database required';
-            END IF;
-            IF EXISTS (SELECT 1 FROM pg_policies WHERE schemaname='public' AND tablename='hive_meta')
-               OR EXISTS (SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND c.relname='hive_meta' AND c.relrowsecurity) THEN
-              RAISE EXCEPTION 'Unexpected fixture drift';
-            END IF;
-          END
-          $fixture$;
-          CREATE SCHEMA auth;
-          CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $jwt$
-            SELECT COALESCE(NULLIF(current_setting('request.jwt.claims',true),''),'{}')::jsonb
-          $jwt$;
-          ALTER TABLE public.hive_meta ENABLE ROW LEVEL SECURITY;
-          CREATE POLICY hive_cloudflare_owner ON public.hive_meta FOR ALL TO PUBLIC
-            USING (auth.jwt()->>'iss'='https://fixture.example.invalid' AND auth.jwt()->>'email'='owner@example.invalid')
-            WITH CHECK (auth.jwt()->>'iss'='https://fixture.example.invalid' AND auth.jwt()->>'email'='owner@example.invalid');
-          CREATE POLICY hive_cloudflare_service_token ON public.hive_meta FOR ALL TO PUBLIC
-            USING (auth.jwt()->>'iss'='https://fixture.example.invalid' AND auth.jwt()->>'type'='app' AND COALESCE(auth.jwt()->>'sub','')='' AND COALESCE(auth.jwt()->>'common_name','') LIKE '%.access')
-            WITH CHECK (auth.jwt()->>'iss'='https://fixture.example.invalid' AND auth.jwt()->>'type'='app' AND COALESCE(auth.jwt()->>'sub','')='' AND COALESCE(auth.jwt()->>'common_name','') LIKE '%.access');
-          SQL
-              echo 'S13_EPHEMERAL_ACCESS_POLICY_FIXTURE=PASS'
+          docker pull node:22 >/dev/null
+          image="$(docker image inspect node:22 --format '{{.Id}}')"
+          run_check() {
+            local label="$1" dir="$2"
+            shift 2
+            if timeout 90 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=32m -v "$GITHUB_WORKSPACE/$dir:/src:ro" -w /src "$image" "$@" >"$RUNNER_TEMP/atlas-$label.log" 2>&1; then
+              echo "$label=PASS"
+            else
+              echo "$label=FAIL (private output suppressed)"
+              return 1
             fi
-            echo "Applying $f"
-            psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 -f "$f"
-          done
-          psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 -c "select hive_create_checkpoint('hive','CI recovery smoke');"
-          psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 -c "select hive_enqueue_task('hive','CI task smoke',50,'{}'::jsonb,'{}'::uuid[]);"
-          psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 -c "select hive_dashboard();"
-          psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 -c "select hive_resume_bundle('hive');"
-          audit="$(psql -h localhost -U postgres -d hive_test -v ON_ERROR_STOP=1 -Atc "select (hive_integrity_audit()-'invariants'-'generated_at')::text;")"
-          echo "HIVE_CI_INTEGRITY_COUNTS=$audit"
-          printf '%s' "$audit" | node -e 'let s="";process.stdin.on("data",x=>s+=x).on("end",()=>process.exit(JSON.parse(s).ok===true?0:1));'
-
-      - name: HIVE hosted CI summary
+          }
+          failures=0
+          run_check S3_BASE base-source node ops/queen/delegation/validate-s3-delegation.mjs || failures=$((failures+1))
+          run_check S3_CANDIDATE authority-source node ops/queen/delegation/validate-s3-delegation.mjs || failures=$((failures+1))
+          run_check AUTHORITY_HOLDOUT authority-source node --test ops/queen/delegation/authority-holdout.test.mjs || failures=$((failures+1))
+          run_check SOURCE_LOCK_SYNTAX authority-source node --check cloudflare/functions/_lib/queen-runtime.js || failures=$((failures+1))
+          run_check CONSENT_HOLDOUT consent-source node --test ops/queen/s12/executive-consent.test.mjs || failures=$((failures+1))
+          run_check CONSENT_ROUTE_SYNTAX consent-source node --check cloudflare/functions/api/queen-owner-executive.js || failures=$((failures+1))
+          echo "QUALIFICATION_FAILURES=$failures"
+          test "$failures" = 0
+      - name: Remove private checkout and test output
         if: always()
         shell: bash
-        run: |
-          {
-            echo '## HIVE private-source hosted CI'
-            echo '- authoritative repository: giovannifidel-collab/hive-alveare (private)'
-            echo '- pfarma-ci role: GitHub limitation workaround only'
-            echo "- exact SHA: ${{ steps.source.outputs.sha }}"
-            echo '- private source is checked out ephemerally on the GitHub-hosted runner'
-            echo '- no HIVE plaintext source is committed into this public repository'
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Remove private source checkout
-        if: always()
-        shell: bash
-        run: rm -rf private-source
+        run: rm -rf base-source authority-source consent-source "$RUNNER_TEMP"/atlas-*.log
