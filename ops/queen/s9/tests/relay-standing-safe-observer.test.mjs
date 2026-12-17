@@ -189,8 +189,20 @@ test('existing S1 source contains one standing gate and preserves only original 
  const matches=s.match(/^\s*repository_dispatch:/gm)||[];
  assert.equal(matches.length,1);
  assert.equal((s.match(/id: standing/g)||[]).length,1);
- assert.equal((s.match(/steps\.standing\.outputs\.handled != 'true'/g)||[]).length,4);
- assert.equal((s.match(/steps\.s95\.outputs\.handled != 'true'/g)||[]).length,5);
+ // Canonical WAKE added a guarded quota-proof step after the original S10 snapshot.
+ // Check the five exact downstream boundaries, not only a historical count.
+ const guarded=['Route through exact private canonical event router','Enforce router-only boundary',
+  'Refresh independent free-tier proof for bounded HIVE WAKE','Execute durable action only after repository_dispatch',
+  'Dispatch next event only after completed action'];
+ const lines=s.split('\n');
+ for(const name of guarded){
+  const at=lines.findIndex(l=>l.trim()==='- name: '+name);
+  assert.ok(at>=0,'missing boundary '+name);
+  assert.ok(lines[at+1].includes("steps.standing.outputs.handled != 'true'"),'standing guard missing '+name);
+  assert.ok(lines[at+1].includes("steps.s95.outputs.handled != 'true'"),'S9.5 guard missing '+name);
+ }
+ assert.equal((s.match(/steps\.standing\.outputs\.handled != 'true'/g)||[]).length,5);
+ assert.equal((s.match(/steps\.s95\.outputs\.handled != 'true'/g)||[]).length,6);
  assert.ok(s.includes('node ops/queen/s9/relay-standing-safe-observer.mjs'));
  assert.ok(s.includes('node ops/queen/s9/relay-verified-receipt-bridge.mjs'));
  assert.ok(s.includes('node queen-private/ops/queen/core/event-router.mjs'));
