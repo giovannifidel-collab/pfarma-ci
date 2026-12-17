@@ -140,12 +140,12 @@ if(import.meta.url==='file://'+process.argv[1]){
      console.log('STANDING_ACTIVE_GRANT_ID='+r.grant_id);
      console.log('STANDING_NO_DURABLE_ACTION_NO_NEXT_DISPATCH_NO_SCHOOL=TRUE');
    }
-   if(r.decision==='STANDING_SAFE_CI_VERIFIED'){
+   if(r.decision==='STANDING_SAFE_CI_REPORTED'){
      console.log('STANDING_SAFE_CI_RECEIPT_SHA256='+r.receipt_sha256);
      console.log('STANDING_SAFE_CI_SOURCE_SHA='+r.source_sha);
      console.log('STANDING_SAFE_CI_SUITE='+r.suite);
    }
-   if(r.handled&&!['STANDING_WORLD_OBSERVED_READ_ONLY','STANDING_SAFE_CI_VERIFIED'].includes(r.decision))
+   if(r.handled&&!['STANDING_WORLD_OBSERVED_READ_ONLY','STANDING_SAFE_CI_REPORTED'].includes(r.decision))
      process.exitCode=48;
  }catch{
    console.error('STANDING_FAIL_CLOSED_NO_ROUTE_NO_PROVIDER');

@@ -22,20 +22,40 @@ export function inspectSafeCI(event,source,runId){
 }
 function allowed(g){return g?.allowed===true&&g.decision==='ALLOW_STANDING_HIVE_CERTIFIED_SAFE'&&UUID.test(g.grant_id||'')&&g.max_authority_level===2&&
  g.can_write_project===false&&g.can_deploy===false&&g.can_pay===false&&g.can_auto_merge===false&&g.can_train_school===false;}
-export async function processSafeCI({event,source,runId,checkGrant,runSuite}={}){
+export async function processSafeCI({event,source,runId,relaySha,checkGrant,transition,runSuite}={}){
  const q=inspectSafeCI(event,source,runId);
  if(q.decision!=='NEEDS_PROTECTED_ACTIVE_OWNER_GRANT')return q;
- if(typeof checkGrant!=='function'||typeof runSuite!=='function')return deny('safe_ci_dependencies_unavailable');
+ if(!SHA.test(relaySha||'')||!Number.isSafeInteger(Number(runId))||Number(runId)<=0||
+ typeof checkGrant!=='function'||typeof transition!=='function'||typeof runSuite!=='function')return deny('safe_ci_dependencies_unavailable');
  const input={policy_blob_sha:POLICY_SHA,project_id:'hive',level:2,action:'hive.safe-ci-selftest'};
+ const bind={source_sha:source,relay_sha:relaySha,mission_id:q.payload.mission_id,run_id:Number(runId)};
+ const request=(phase,hash=null,passed=null)=>({phase,...bind,receipt_sha256:hash,passed});
+ const valid=(r,b,grant,status)=>r?.ok===true&&r.phase===b.phase&&r.status===status&&
+ r.source_sha===source&&r.relay_sha===relaySha&&r.mission_id===bind.mission_id&&r.run_id===bind.run_id&&
+ r.grant_id===grant.grant_id&&r.receipt_sha256===b.receipt_sha256&&r.execution_verified===false&&
+ r.permission_granted===false&&r.project_writes===false&&r.paid_fallback===false;
  try{
  const before=await checkGrant(input);
  if(!allowed(before))return deny('safe_ci_grant_denied');
- const result=await runSuite(source);
- if(!exact(result,['source_sha','suite','passed'])||result.source_sha!==source||result.suite!=='S3_CANONICAL_DELEGATION'||result.passed!==true)return deny('safe_ci_suite_failed');
+ const claim=request('claim');
+ const lease=await transition(claim);
+ if(!valid(lease,claim,before,'CLAIMED')||!Number.isFinite(Date.parse(lease.lease_until))||Date.parse(lease.lease_until)<=Date.now())return deny('safe_ci_claim_denied');
+ const live=await checkGrant(input);
+ if(!allowed(live)||live.grant_id!==before.grant_id)return deny('safe_ci_grant_changed');
+ let passed=false;
+ try{
+  const result=await runSuite(source);
+  passed=exact(result,['source_sha','suite','passed'])&&result.source_sha===source&&result.suite==='S3_CANONICAL_DELEGATION'&&result.passed===true;
+ }catch{}
  const after=await checkGrant(input);
  if(!allowed(after)||after.grant_id!==before.grant_id)return deny('safe_ci_grant_changed');
- const receipt={mission_id:q.payload.mission_id,run_id:runId,source_sha:source,grant_id:before.grant_id,suite:result.suite,passed:true,project_writes:false,model_calls:0,paid_fallback:false};
- return Object.freeze({handled:true,decision:'STANDING_SAFE_CI_VERIFIED',...receipt,receipt_sha256:createHash('sha256').update(JSON.stringify(receipt)).digest('hex'),...noEffects});
+ const receipt={...bind,grant_id:before.grant_id,suite:'S3_CANONICAL_DELEGATION',passed,project_writes:false,model_calls:0,paid_fallback:false};
+ const digest=createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
+ const report=request('report',digest,passed);
+ const saved=await transition(report);
+ if(!valid(saved,report,before,passed?'REPORTED_PASS':'REPORTED_FAIL'))return deny('safe_ci_report_unconfirmed');
+ if(!passed)return deny('safe_ci_suite_failed');
+ return Object.freeze({handled:true,decision:'STANDING_SAFE_CI_REPORTED',...receipt,receipt_sha256:digest,execution_verified:false,...noEffects});
  }catch{return deny('safe_ci_unconfirmed');}
 }
 export function runCanonicalSuite(source,workspace,exec=execFileSync){
@@ -58,5 +78,8 @@ export async function executeSafeCIFromEnv(env,event,fetchImpl=fetch,suite=runCa
  const checkGrant=async input=>{
  const r=await fetchImpl(url,{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.HIVE_RUNTIME_BEARER_TOKEN,'Cf-Access-Client-Id':env.CF_ACCESS_CLIENT_ID,'Cf-Access-Client-Secret':env.CF_ACCESS_CLIENT_SECRET,'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(20000)});
  if(!r.ok)throw Error('safe_ci_grant_http_denied');return r.json();};
- return processSafeCI({event,source:env.PRIVATE_REF,runId:env.GITHUB_RUN_ID,checkGrant,runSuite:source=>suite(source,env.GITHUB_WORKSPACE)});
+ const transition=async input=>{
+ const r=await fetchImpl('https://hive-alveare.pages.dev/api/queen-standing-ci',{method:'POST',redirect:'error',headers:{Authorization:'Bearer '+env.HIVE_RUNTIME_BEARER_TOKEN,'Cf-Access-Client-Id':env.CF_ACCESS_CLIENT_ID,'Cf-Access-Client-Secret':env.CF_ACCESS_CLIENT_SECRET,'Content-Type':'application/json'},body:JSON.stringify(input),signal:AbortSignal.timeout(20000)});
+ if(!r.ok)throw Error('safe_ci_transition_http_denied');return r.json();};
+ return processSafeCI({event,source:env.PRIVATE_REF,runId:env.GITHUB_RUN_ID,relaySha:env.GITHUB_SHA,checkGrant,transition,runSuite:source=>suite(source,env.GITHUB_WORKSPACE)});
 }
