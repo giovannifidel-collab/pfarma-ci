@@ -21,7 +21,7 @@ on:
         type: boolean
         default: false
       approve_atlas_exact_20261217_bundle:
-        description: 'ATLAS 17/12: authorize exact HIVE 067ffd09 + relay e9d3577a after isolated CI; no deployment or runtime grant by signer'
+        description: 'ATLAS 17/12: exact HIVE 389a7e7c + relay e9d3577a, protected SQL proof and successful Pages Preview; authorize one bounded operator release'
         required: false
         type: boolean
         default: false
@@ -409,26 +409,27 @@ jobs:
           test "$LEGACY_118" = false
           test -n "$GH_TOKEN"
           test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/ref/heads/atlas/exact-release-bundle-20261217 --jq .object.sha)" = 067ffd096b6162648fbd943105bc3be67142b8fa
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/ref/heads/atlas/exact-release-pages-preview-20261217 --jq .object.sha)" = 389a7e7cd0b563fa537e9834970c30df9180a679
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/git/ref/heads/atlas/s9-safe-ci-20261217 --jq .object.sha)" = e9d3577a8f6eb43c4d9c06200194de2972890a97
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/067ffd096b6162648fbd943105bc3be67142b8fa --jq .tree.sha)" = 8c7cdbeec2c18ac3236f12b69753f7ae0e140999
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/067ffd096b6162648fbd943105bc3be67142b8fa --jq '.parents|length')" = 1
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/067ffd096b6162648fbd943105bc3be67142b8fa --jq '.parents[0].sha')" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/389a7e7cd0b563fa537e9834970c30df9180a679 --jq .tree.sha)" = b8ecb56a7d82ad985ea23ceec3b33db3e7130087
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/389a7e7cd0b563fa537e9834970c30df9180a679 --jq '.parents|length')" = 1
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/389a7e7cd0b563fa537e9834970c30df9180a679 --jq '.parents[0].sha')" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/.github/workflows/queen-s1-event-ingress.yml --jq .sha)" = dce0b3b75c2921029a0ebc54a91a5e56c8a3d1ed
           gh api repos/giovannifidel-collab/hive-alveare/pulls/198 | jq -e '.state=="open" and .merged==false and .head.sha=="bf3c21888fd1a6d877caa3cb8768c43c9f089aea" and .base.sha=="51a67af3b397e76e73ce1ab2629527ad84ea46a3"' >/dev/null
           gh api repos/giovannifidel-collab/hive-alveare/pulls/199 | jq -e '.state=="open" and .merged==false and .head.sha=="bd1e2f55fad45533e0aae4faa4f5098d7595d55b" and .base.sha=="51a67af3b397e76e73ce1ab2629527ad84ea46a3"' >/dev/null
           test "$(gh api repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s9/OWNER_STANDING_DELEGATION_PROPOSAL.v1.json --jq .sha)" = 90f4fb35b8610f7738c79af0019cf1cb2582f746
           gh api repos/giovannifidel-collab/hive-alveare/commits/51a67af3b397e76e73ce1ab2629527ad84ea46a3/check-runs | jq -e 'any(.check_runs[]; .name=="Cloudflare Pages" and .conclusion=="success" and (.details_url|endswith("c20b66a1-f700-4a70-8ae7-8e0a2ee2067b")))' >/dev/null
-          gh api repos/giovannifidel-collab/hive-alveare/compare/51a67af3b397e76e73ce1ab2629527ad84ea46a3...067ffd096b6162648fbd943105bc3be67142b8fa | jq -e '.behind_by==0 and .ahead_by==1 and (.files|length)==11' >/dev/null
+          gh api repos/giovannifidel-collab/hive-alveare/compare/51a67af3b397e76e73ce1ab2629527ad84ea46a3...389a7e7cd0b563fa537e9834970c30df9180a679 | jq -e '.behind_by==0 and .ahead_by==1 and (.files|length)==11' >/dev/null
           gh api repos/giovannifidel-collab/pfarma-ci/compare/97d961125ee09836a56a322f17a0527d7a84e4db...e9d3577a8f6eb43c4d9c06200194de2972890a97 | jq -e '(.files|length)==4 and all(.files[]; .filename=="ops/queen/s9/relay-standing-safe-ci.mjs" or .filename=="ops/queen/s9/relay-standing-safe-observer.mjs" or .filename=="ops/queen/s9/tests/relay-standing-safe-ci.test.mjs" or .filename=="ops/queen/s9/tests/relay-standing-safe-observer.test.mjs")' >/dev/null
           gh api "repos/giovannifidel-collab/pfarma-ci/compare/97d961125ee09836a56a322f17a0527d7a84e4db...$GITHUB_SHA" | jq -e '.behind_by==0 and all(.files[]; .filename!="ops/queen/s9/relay-standing-safe-ci.mjs" and .filename!="ops/queen/s9/relay-standing-safe-observer.mjs" and .filename!="ops/queen/s9/tests/relay-standing-safe-ci.test.mjs" and .filename!="ops/queen/s9/tests/relay-standing-safe-observer.test.mjs")' >/dev/null
+          gh api repos/giovannifidel-collab/hive-alveare/commits/389a7e7cd0b563fa537e9834970c30df9180a679/check-runs | jq -e 'any(.check_runs[]; .name=="Cloudflare Pages" and .head_sha=="389a7e7cd0b563fa537e9834970c30df9180a679" and .status=="completed" and .conclusion=="success" and (.details_url|endswith("6f82247f-7a32-48c0-b4c0-d44bd2735a72")))' >/dev/null
           echo ATLAS_EXACT_SOURCE_AND_ROLLBACK_PREFLIGHT=PASS
       - name: Checkout exact combined private candidate without persisted credentials
         uses: actions/checkout@v4
         with:
           repository: giovannifidel-collab/hive-alveare
-          ref: 067ffd096b6162648fbd943105bc3be67142b8fa
+          ref: 389a7e7cd0b563fa537e9834970c30df9180a679
           token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
           path: hive-private
           persist-credentials: false
@@ -444,8 +445,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git -C hive-private rev-parse HEAD)" = 067ffd096b6162648fbd943105bc3be67142b8fa
-          test "$(git -C hive-private rev-parse 'HEAD^{tree}')" = 8c7cdbeec2c18ac3236f12b69753f7ae0e140999
+          test "$(git -C hive-private rev-parse HEAD)" = 389a7e7cd0b563fa537e9834970c30df9180a679
+          test "$(git -C hive-private rev-parse 'HEAD^{tree}')" = b8ecb56a7d82ad985ea23ceec3b33db3e7130087
           test "$(git -C relay-candidate rev-parse HEAD)" = e9d3577a8f6eb43c4d9c06200194de2972890a97
           test "$(git -C hive-private rev-parse HEAD:cloudflare/functions/_lib/queen-runtime.js)" = e9cd7adc42c428552c5ea72a096eafb4fe60dcfb
           test "$(git -C hive-private rev-parse HEAD:ops/queen/delegation/authority-holdout.test.mjs)" = 56ad86050fd7fac39f7fddcfc8b6d33897b637bb
@@ -457,7 +458,7 @@ jobs:
           test "$(git -C hive-private rev-parse HEAD:cloudflare/functions/api/queen-standing-ci.js)" = b1954565254d66e41f8f6ccbe71d673b36858ba1
           test "$(git -C hive-private rev-parse HEAD:ops/queen/s9/safe-ci-execution.mjs)" = 28e9048cfc4196f8fbb3e10bd8e2d92465428614
           test "$(git -C hive-private rev-parse HEAD:ops/queen/s9/safe-ci-execution.test.mjs)" = b9173d34ab38df27561537a977f4623d3f1f3485
-          test "$(git -C hive-private rev-parse HEAD:security/QUEEN_S9_SAFE_CI_EXECUTION.v1.sql)" = c2bb84e279549d1bd34634a70e1a1d96f0f7dfe3
+          test "$(git -C hive-private rev-parse HEAD:security/QUEEN_S9_SAFE_CI_EXECUTION.v1.sql)" = 0767633de55427a099c185113267defbdfa3c9df
           test "$(git -C relay-candidate rev-parse HEAD:ops/queen/s9/relay-standing-safe-ci.mjs)" = eab2ce2d92327d4049bf817708f4503c25de79f1
           test "$(git -C relay-candidate rev-parse HEAD:ops/queen/s9/relay-standing-safe-observer.mjs)" = 04e1b485b96069580d033ebab1e909a4fb182bb9
           test "$(git -C relay-candidate rev-parse HEAD:ops/queen/s9/tests/relay-standing-safe-ci.test.mjs)" = a1dd6e5540be6efa2fcbaca50b76e4f39339fed7
@@ -523,20 +524,21 @@ jobs:
           test "$LEGACY_118" = false
           test -n "$GH_TOKEN"
           test "$(gh api repos/giovannifidel-collab/hive-alveare/branches/main --jq .commit.sha)" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/ref/heads/atlas/exact-release-bundle-20261217 --jq .object.sha)" = 067ffd096b6162648fbd943105bc3be67142b8fa
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/ref/heads/atlas/exact-release-pages-preview-20261217 --jq .object.sha)" = 389a7e7cd0b563fa537e9834970c30df9180a679
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/git/ref/heads/atlas/s9-safe-ci-20261217 --jq .object.sha)" = e9d3577a8f6eb43c4d9c06200194de2972890a97
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/067ffd096b6162648fbd943105bc3be67142b8fa --jq .tree.sha)" = 8c7cdbeec2c18ac3236f12b69753f7ae0e140999
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/067ffd096b6162648fbd943105bc3be67142b8fa --jq '.parents|length')" = 1
-          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/067ffd096b6162648fbd943105bc3be67142b8fa --jq '.parents[0].sha')" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/389a7e7cd0b563fa537e9834970c30df9180a679 --jq .tree.sha)" = b8ecb56a7d82ad985ea23ceec3b33db3e7130087
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/389a7e7cd0b563fa537e9834970c30df9180a679 --jq '.parents|length')" = 1
+          test "$(gh api repos/giovannifidel-collab/hive-alveare/git/commits/389a7e7cd0b563fa537e9834970c30df9180a679 --jq '.parents[0].sha')" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/hive-source-ref.txt --jq .content | tr -d '\n' | base64 -d | tr -d '\r\n')" = 51a67af3b397e76e73ce1ab2629527ad84ea46a3
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/.github/workflows/queen-s1-event-ingress.yml --jq .sha)" = dce0b3b75c2921029a0ebc54a91a5e56c8a3d1ed
           gh api repos/giovannifidel-collab/hive-alveare/pulls/198 | jq -e '.state=="open" and .merged==false and .head.sha=="bf3c21888fd1a6d877caa3cb8768c43c9f089aea" and .base.sha=="51a67af3b397e76e73ce1ab2629527ad84ea46a3"' >/dev/null
           gh api repos/giovannifidel-collab/hive-alveare/pulls/199 | jq -e '.state=="open" and .merged==false and .head.sha=="bd1e2f55fad45533e0aae4faa4f5098d7595d55b" and .base.sha=="51a67af3b397e76e73ce1ab2629527ad84ea46a3"' >/dev/null
           test "$(gh api repos/giovannifidel-collab/hive-alveare/contents/ops/queen/s9/OWNER_STANDING_DELEGATION_PROPOSAL.v1.json --jq .sha)" = 90f4fb35b8610f7738c79af0019cf1cb2582f746
           gh api repos/giovannifidel-collab/hive-alveare/commits/51a67af3b397e76e73ce1ab2629527ad84ea46a3/check-runs | jq -e 'any(.check_runs[]; .name=="Cloudflare Pages" and .conclusion=="success" and (.details_url|endswith("c20b66a1-f700-4a70-8ae7-8e0a2ee2067b")))' >/dev/null
-          gh api repos/giovannifidel-collab/hive-alveare/compare/51a67af3b397e76e73ce1ab2629527ad84ea46a3...067ffd096b6162648fbd943105bc3be67142b8fa | jq -e '.behind_by==0 and .ahead_by==1 and (.files|length)==11' >/dev/null
+          gh api repos/giovannifidel-collab/hive-alveare/compare/51a67af3b397e76e73ce1ab2629527ad84ea46a3...389a7e7cd0b563fa537e9834970c30df9180a679 | jq -e '.behind_by==0 and .ahead_by==1 and (.files|length)==11' >/dev/null
           gh api repos/giovannifidel-collab/pfarma-ci/compare/97d961125ee09836a56a322f17a0527d7a84e4db...e9d3577a8f6eb43c4d9c06200194de2972890a97 | jq -e '(.files|length)==4 and all(.files[]; .filename=="ops/queen/s9/relay-standing-safe-ci.mjs" or .filename=="ops/queen/s9/relay-standing-safe-observer.mjs" or .filename=="ops/queen/s9/tests/relay-standing-safe-ci.test.mjs" or .filename=="ops/queen/s9/tests/relay-standing-safe-observer.test.mjs")' >/dev/null
           gh api "repos/giovannifidel-collab/pfarma-ci/compare/97d961125ee09836a56a322f17a0527d7a84e4db...$GITHUB_SHA" | jq -e '.behind_by==0 and all(.files[]; .filename!="ops/queen/s9/relay-standing-safe-ci.mjs" and .filename!="ops/queen/s9/relay-standing-safe-observer.mjs" and .filename!="ops/queen/s9/tests/relay-standing-safe-ci.test.mjs" and .filename!="ops/queen/s9/tests/relay-standing-safe-observer.test.mjs")' >/dev/null
+          gh api repos/giovannifidel-collab/hive-alveare/commits/389a7e7cd0b563fa537e9834970c30df9180a679/check-runs | jq -e 'any(.check_runs[]; .name=="Cloudflare Pages" and .head_sha=="389a7e7cd0b563fa537e9834970c30df9180a679" and .status=="completed" and .conclusion=="success" and (.details_url|endswith("6f82247f-7a32-48c0-b4c0-d44bd2735a72")))' >/dev/null
           echo ATLAS_EXACT_SOURCE_AND_ROLLBACK_PREFLIGHT=PASS
           test "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/.github/workflows/queen-owner-s12-exact-source-oidc.yml?ref=$GITHUB_SHA --jq .sha)" = "$(gh api repos/giovannifidel-collab/pfarma-ci/contents/.github/workflows/queen-owner-s12-exact-source-oidc.yml --jq .sha)"
           gh api repos/giovannifidel-collab/pfarma-ci/actions/runs/$GITHUB_RUN_ID/jobs | jq -e 'any(.jobs[]; .name=="atlas-exact-bundle-source-proof" and .conclusion=="success")' >/dev/null
@@ -577,7 +579,7 @@ jobs:
           if(!jwks.ok)deny('JWKS');
           const key=(await jwks.json()).keys?.find(x=>x.kid===h.kid&&x.kty==='RSA'&&x.use==='sig'&&(!x.alg||x.alg==='RS256'));
           if(!key||!verify('RSA-SHA256',Buffer.from(parts[0]+'.'+parts[1]),createPublicKey({key,format:'jwk'}),dec(parts[2])))deny('JWT_SIGNATURE');
-          const scope={"schema":"queen.atlas.exact-bundle-owner-release-attestation.v1","decision":"OWNER_AUTHORIZES_BOUNDED_EXACT_BUNDLE_RELEASE_SUBJECT_TO_EXISTING_GATES","hive_base_sha":"51a67af3b397e76e73ce1ab2629527ad84ea46a3","hive_candidate_sha":"067ffd096b6162648fbd943105bc3be67142b8fa","hive_candidate_tree":"8c7cdbeec2c18ac3236f12b69753f7ae0e140999","hive_pr198_head":"bf3c21888fd1a6d877caa3cb8768c43c9f089aea","hive_pr199_head":"bd1e2f55fad45533e0aae4faa4f5098d7595d55b","hive_s9_cas_head":"d605b109c1a271bd221046517106415b3e9fad50","relay_candidate_base":"97d961125ee09836a56a322f17a0527d7a84e4db","relay_candidate_sha":"e9d3577a8f6eb43c4d9c06200194de2972890a97","relay_source_blobs":{"ops/queen/s9/relay-standing-safe-ci.mjs":"eab2ce2d92327d4049bf817708f4503c25de79f1","ops/queen/s9/relay-standing-safe-observer.mjs":"04e1b485b96069580d033ebab1e909a4fb182bb9","ops/queen/s9/tests/relay-standing-safe-ci.test.mjs":"a1dd6e5540be6efa2fcbaca50b76e4f39339fed7","ops/queen/s9/tests/relay-standing-safe-observer.test.mjs":"56543d886eb842a3d6a2fc4073b26297ac3ff499"},"hive_source_blobs":{"cloudflare/functions/_lib/queen-runtime.js":"e9cd7adc42c428552c5ea72a096eafb4fe60dcfb","ops/queen/delegation/authority-holdout.test.mjs":"56ad86050fd7fac39f7fddcfc8b6d33897b637bb","ops/queen/delegation/mission-contract.mjs":"5774cdab2aafa689d49e4a0d1fd5d9aa10d77e17","cloudflare/functions/api/queen-owner-executive.js":"3bb574e7b4d9f409f59c8f5c593ed1a470c747d7","ops/queen/s12/executive-consent.mjs":"a7f92177cd7f7977dfc5dd43a5584558033f960c","ops/queen/s12/executive-consent.test.mjs":"a1482d9a4af26d9f79e4a0c96e89d76158dcba4c","security/QUEEN_EXECUTIVE_CONSENT.v1.sql":"c9ffd3d359fb7914c45c1c1c3a4fa0c2a8a30c89","cloudflare/functions/api/queen-standing-ci.js":"b1954565254d66e41f8f6ccbe71d673b36858ba1","ops/queen/s9/safe-ci-execution.mjs":"28e9048cfc4196f8fbb3e10bd8e2d92465428614","ops/queen/s9/safe-ci-execution.test.mjs":"b9173d34ab38df27561537a977f4623d3f1f3485","security/QUEEN_S9_SAFE_CI_EXECUTION.v1.sql":"c2bb84e279549d1bd34634a70e1a1d96f0f7dfe3"},"standing_policy_blob":"90f4fb35b8610f7738c79af0019cf1cb2582f746","canonical_s1_blob":"dce0b3b75c2921029a0ebc54a91a5e56c8a3d1ed","known_good_pages_deployment":"c20b66a1-f700-4a70-8ae7-8e0a2ee2067b","previous_v2_required":"REVOKED","scope":"HIVE_CONTROL_PLANE_AND_EXISTING_S9_L2_RELAY_ONLY","no_new_grant":true,"no_product_writes":true,"no_paid_fallback":true,"no_auto_merge":true,"no_auto_deploy":true,"no_neon_write_by_signer":true,"no_model_invocation":true,"no_school_training":true,"requires_independent_release_verification":true,"requires_production_readback":true,"execution_authorized":false};
+          const scope={"schema":"queen.atlas.exact-bundle-owner-release-attestation.v1","decision":"OWNER_AUTHORIZES_BOUNDED_EXACT_BUNDLE_RELEASE_SUBJECT_TO_EXISTING_GATES","hive_base_sha":"51a67af3b397e76e73ce1ab2629527ad84ea46a3","hive_candidate_sha":"389a7e7cd0b563fa537e9834970c30df9180a679","hive_candidate_tree":"b8ecb56a7d82ad985ea23ceec3b33db3e7130087","hive_pr198_head":"bf3c21888fd1a6d877caa3cb8768c43c9f089aea","hive_pr199_head":"bd1e2f55fad45533e0aae4faa4f5098d7595d55b","hive_s9_cas_head":"abe2edd1df7dd9c4eb5771d813f2b34ea9ec34e4","relay_candidate_base":"97d961125ee09836a56a322f17a0527d7a84e4db","relay_candidate_sha":"e9d3577a8f6eb43c4d9c06200194de2972890a97","relay_source_blobs":{"ops/queen/s9/relay-standing-safe-ci.mjs":"eab2ce2d92327d4049bf817708f4503c25de79f1","ops/queen/s9/relay-standing-safe-observer.mjs":"04e1b485b96069580d033ebab1e909a4fb182bb9","ops/queen/s9/tests/relay-standing-safe-ci.test.mjs":"a1dd6e5540be6efa2fcbaca50b76e4f39339fed7","ops/queen/s9/tests/relay-standing-safe-observer.test.mjs":"56543d886eb842a3d6a2fc4073b26297ac3ff499"},"hive_source_blobs":{"cloudflare/functions/_lib/queen-runtime.js":"e9cd7adc42c428552c5ea72a096eafb4fe60dcfb","ops/queen/delegation/authority-holdout.test.mjs":"56ad86050fd7fac39f7fddcfc8b6d33897b637bb","ops/queen/delegation/mission-contract.mjs":"5774cdab2aafa689d49e4a0d1fd5d9aa10d77e17","cloudflare/functions/api/queen-owner-executive.js":"3bb574e7b4d9f409f59c8f5c593ed1a470c747d7","ops/queen/s12/executive-consent.mjs":"a7f92177cd7f7977dfc5dd43a5584558033f960c","ops/queen/s12/executive-consent.test.mjs":"a1482d9a4af26d9f79e4a0c96e89d76158dcba4c","security/QUEEN_EXECUTIVE_CONSENT.v1.sql":"c9ffd3d359fb7914c45c1c1c3a4fa0c2a8a30c89","cloudflare/functions/api/queen-standing-ci.js":"b1954565254d66e41f8f6ccbe71d673b36858ba1","ops/queen/s9/safe-ci-execution.mjs":"28e9048cfc4196f8fbb3e10bd8e2d92465428614","ops/queen/s9/safe-ci-execution.test.mjs":"b9173d34ab38df27561537a977f4623d3f1f3485","security/QUEEN_S9_SAFE_CI_EXECUTION.v1.sql":"0767633de55427a099c185113267defbdfa3c9df"},"standing_policy_blob":"90f4fb35b8610f7738c79af0019cf1cb2582f746","canonical_s1_blob":"dce0b3b75c2921029a0ebc54a91a5e56c8a3d1ed","known_good_pages_deployment":"c20b66a1-f700-4a70-8ae7-8e0a2ee2067b","previous_v2_required":"REVOKED","scope":"HIVE_CONTROL_PLANE_AND_EXISTING_S9_L2_RELAY_ONLY","no_new_grant":true,"no_product_writes":true,"no_paid_fallback":true,"no_auto_merge":true,"no_auto_deploy":true,"no_neon_write_by_signer":true,"no_model_invocation":true,"no_school_training":true,"requires_independent_release_verification":true,"requires_production_readback":true,"execution_authorized":false,"verified_pages_preview_deployment":"6f82247f-7a32-48c0-b4c0-d44bd2735a72","verified_pages_preview_source_sha":"389a7e7cd0b563fa537e9834970c30df9180a679","release_method":"EXPLICIT_OPERATOR_CONTROLLED_FAST_FORWARD_TO_EXACT_HIVE_SHA_EXISTING_PAGES_GIT_INTEGRATION","requires_protected_db_owner_enrolled_s9_preflight_per_phase":true,"automatic_s9_preflight_enrollment_certified":false,"production_e2e_certified":false,"one_exact_hive_release_only":true,"known_good_pages_source_sha":"51a67af3b397e76e73ce1ab2629527ad84ea46a3"};
           const receipt={...scope,run_id:Number(e.GITHUB_RUN_ID),run_attempt:1,relay_signer_main_sha:e.GITHUB_SHA,owner_actor:'giovannifidel-collab',issued_at:new Date(now).toISOString(),expires_at:new Date(now+45*60*1000).toISOString()};
           const digest=createHash('sha256').update(JSON.stringify(receipt)).digest('hex');
           console.log('ATLAS_OWNER_OIDC_RS256_EXACT_BUNDLE=PASS');
