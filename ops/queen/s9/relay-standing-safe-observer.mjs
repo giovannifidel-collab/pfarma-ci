@@ -2,6 +2,7 @@
 // No new scheduler, dispatcher, write, School training, provider, or paid fallback.
 import {createHash} from 'node:crypto';
 import {appendFileSync} from 'node:fs';
+import {SAFE_CI_KIND,executeSafeCIFromEnv} from './relay-standing-safe-ci.mjs';
 
 export const STANDING_KIND='queen.s9.standing.safe_observation.v1';
 export const POLICY_SHA='90f4fb35b8610f7738c79af0019cf1cb2582f746';
@@ -87,6 +88,7 @@ export async function executeStandingSafeFromEnv(env=process.env,fetchImpl=fetch
  let event;
  try{event=JSON.parse(env.HIVE_EVENT_JSON||'{}')}
  catch{return deny('untrusted_event_json')}
+ if(event?.payload?.kind===SAFE_CI_KIND)return executeSafeCIFromEnv(env,event,fetchImpl);
  const first=inspectStandingSafeEvent(event,env.PRIVATE_REF);
  if(!first.handled||first.decision!=='NEEDS_PROTECTED_ACTIVE_OWNER_GRANT')
    return first;
@@ -138,7 +140,12 @@ if(import.meta.url==='file://'+process.argv[1]){
      console.log('STANDING_ACTIVE_GRANT_ID='+r.grant_id);
      console.log('STANDING_NO_DURABLE_ACTION_NO_NEXT_DISPATCH_NO_SCHOOL=TRUE');
    }
-   if(r.handled&&r.decision!=='STANDING_WORLD_OBSERVED_READ_ONLY')
+   if(r.decision==='STANDING_SAFE_CI_VERIFIED'){
+     console.log('STANDING_SAFE_CI_RECEIPT_SHA256='+r.receipt_sha256);
+     console.log('STANDING_SAFE_CI_SOURCE_SHA='+r.source_sha);
+     console.log('STANDING_SAFE_CI_SUITE='+r.suite);
+   }
+   if(r.handled&&!['STANDING_WORLD_OBSERVED_READ_ONLY','STANDING_SAFE_CI_VERIFIED'].includes(r.decision))
      process.exitCode=48;
  }catch{
    console.error('STANDING_FAIL_CLOSED_NO_ROUTE_NO_PROVIDER');
