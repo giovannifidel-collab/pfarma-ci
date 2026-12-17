@@ -1,4 +1,5 @@
 name: Queen S1 Event Ingress
+run-name: ${{ github.event_name == 'repository_dispatch' && github.event.action == 'queen-cycle' && github.event.client_payload.data.kind == 'queen.s9.standing.safe_ci.v1' && format('s9-ci-{0}', github.event.client_payload.correlation_id) || '' }}
 
 on:
   push:
