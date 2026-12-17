@@ -1,4 +1,4 @@
-name: HIVE Private Source Hosted CI - ATLAS isolated review
+name: HIVE Private Source Hosted CI - ATLAS S9 safe CI qualification
 on:
   push:
     branches: [atlas/qualification-20261217]
@@ -11,77 +11,27 @@ jobs:
   qualify:
     if: github.actor == 'giovannifidel-collab' && github.ref == 'refs/heads/atlas/qualification-20261217' && github.run_attempt == 1
     runs-on: ubuntu-latest
-    environment: pfarma-ci-trusted
-    timeout-minutes: 8
+    timeout-minutes: 5
     steps:
-      - name: Checkout exact private baseline
+      - name: Checkout exact public relay candidate
         uses: actions/checkout@v4
         with:
-          repository: giovannifidel-collab/hive-alveare
-          ref: 51a67af3b397e76e73ce1ab2629527ad84ea46a3
-          token: ${{ secrets.HIVE_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
-          path: base-source
+          ref: a3e660c3bf6f572644c63c87a2f0bf30ab8f7fec
           persist-credentials: false
           fetch-depth: 1
-      - name: Checkout exact private contract candidate
-        uses: actions/checkout@v4
-        with:
-          repository: giovannifidel-collab/hive-alveare
-          ref: bf3c21888fd1a6d877caa3cb8768c43c9f089aea
-          token: ${{ secrets.HIVE_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
-          path: authority-source
-          persist-credentials: false
-          fetch-depth: 1
-      - name: Checkout exact private consent candidate
-        uses: actions/checkout@v4
-        with:
-          repository: giovannifidel-collab/hive-alveare
-          ref: 8377aed68da83a930410472ed85fb6e91f658cda
-          token: ${{ secrets.HIVE_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
-          path: consent-source
-          persist-credentials: false
-          fetch-depth: 1
-      - name: Verify immutable checkout and reviewed blobs
-        shell: bash
+      - name: Verify exact S9 integration source
         run: |
           set -euo pipefail
-          test "$(git -C base-source rev-parse HEAD)" = "51a67af3b397e76e73ce1ab2629527ad84ea46a3"
-          test "$(git -C authority-source rev-parse HEAD)" = "bf3c21888fd1a6d877caa3cb8768c43c9f089aea"
-          test "$(git -C consent-source rev-parse HEAD)" = "8377aed68da83a930410472ed85fb6e91f658cda"
-          test "$(git -C authority-source rev-parse HEAD:ops/queen/delegation/mission-contract.mjs)" = "5774cdab2aafa689d49e4a0d1fd5d9aa10d77e17"
-          test "$(git -C authority-source rev-parse HEAD:ops/queen/delegation/authority-holdout.test.mjs)" = "56ad86050fd7fac39f7fddcfc8b6d33897b637bb"
-          test "$(git -C authority-source rev-parse HEAD:cloudflare/functions/_lib/queen-runtime.js)" = "e9cd7adc42c428552c5ea72a096eafb4fe60dcfb"
-          test "$(git -C consent-source rev-parse HEAD:ops/queen/s12/executive-consent.mjs)" = "a7f92177cd7f7977dfc5dd43a5584558033f960c"
-          test "$(git -C consent-source rev-parse HEAD:ops/queen/s12/executive-consent.test.mjs)" = "a1482d9a4af26d9f79e4a0c96e89d76158dcba4c"
-          test "$(git -C consent-source rev-parse HEAD:security/QUEEN_EXECUTIVE_CONSENT.v1.sql)" = "abec6bab0e0a3bf71e37c4fd3484fce93aed7238"
-          test "$(git -C consent-source rev-parse HEAD:cloudflare/functions/api/queen-owner-executive.js)" = "3bb574e7b4d9f409f59c8f5c593ed1a470c747d7"
-          echo EXACT_CHECKOUT_AND_SEVEN_REVIEWED_BLOBS=PASS
-      - name: Independent read-only networkless source tests
-        shell: bash
+          test "$(git rev-parse HEAD)" = "a3e660c3bf6f572644c63c87a2f0bf30ab8f7fec"
+          test "$(git rev-parse HEAD:ops/queen/s9/relay-standing-safe-observer.mjs)" = "9f8449a898c8ff40655dee2c5c454f438e5286e1"
+          test "$(git rev-parse HEAD:ops/queen/s9/relay-standing-safe-ci.mjs)" = "39351126f72173bac116c9d6e7183713dd3bfd3a"
+          test "$(git rev-parse HEAD:ops/queen/s9/tests/relay-standing-safe-ci.test.mjs)" = "6e0c8c8a88893d68145370ef8c53ae55725d5ac9"
+          node --check ops/queen/s9/relay-standing-safe-ci.mjs
+          node --check ops/queen/s9/relay-standing-safe-observer.mjs
+          echo S9_SAFE_CI_EXACT_SOURCE=PASS
+      - name: Test S9 L2 admission and old L0 regression
         run: |
           set -euo pipefail
-          docker pull node:22 >/dev/null
-          image="$(docker image inspect node:22 --format '{{.Id}}')"
-          run_check() {
-            local label="$1" dir="$2"
-            shift 2
-            if timeout 90 docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges --pids-limit 128 --memory 512m --cpus 1 --user 1000:1000 --tmpfs /tmp:rw,noexec,nosuid,size=32m -v "$GITHUB_WORKSPACE/$dir:/src:ro" -w /src "$image" "$@" >"$RUNNER_TEMP/atlas-$label.log" 2>&1; then
-              echo "$label=PASS"
-            else
-              echo "$label=FAIL (private output suppressed)"
-              return 1
-            fi
-          }
-          failures=0
-          run_check S3_BASE base-source node ops/queen/delegation/validate-s3-delegation.mjs || failures=$((failures+1))
-          run_check S3_CANDIDATE authority-source node ops/queen/delegation/validate-s3-delegation.mjs || failures=$((failures+1))
-          run_check AUTHORITY_HOLDOUT authority-source node --test ops/queen/delegation/authority-holdout.test.mjs || failures=$((failures+1))
-          run_check SOURCE_LOCK_SYNTAX authority-source node --check cloudflare/functions/_lib/queen-runtime.js || failures=$((failures+1))
-          run_check CONSENT_HOLDOUT consent-source node --test ops/queen/s12/executive-consent.test.mjs || failures=$((failures+1))
-          run_check CONSENT_ROUTE_SYNTAX consent-source node --check cloudflare/functions/api/queen-owner-executive.js || failures=$((failures+1))
-          echo "QUALIFICATION_FAILURES=$failures"
-          test "$failures" = 0
-      - name: Remove private checkout and test output
-        if: always()
-        shell: bash
-        run: rm -rf base-source authority-source consent-source "$RUNNER_TEMP"/atlas-*.log
+          node --test ops/queen/s9/tests/relay-standing-safe-ci.test.mjs
+          node --test --test-name-pattern='standing subtype|S10 regression|wrong scope|live signed|repeated pure|revoked, expired|unavailable grant|real env path' ops/queen/s9/tests/relay-standing-safe-observer.test.mjs
+          echo S9_SAFE_CI_SOURCE_TESTS=PASS
