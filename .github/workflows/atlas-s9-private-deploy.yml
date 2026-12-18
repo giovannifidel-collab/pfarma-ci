@@ -1,0 +1,45 @@
+name: ATLAS S9 private one-shot deploy
+on:
+  push:
+    branches:
+      - atlas/s9-private-deploy-20261218
+    paths:
+      - .atlas-s9-deploy-ready
+permissions:
+  contents: read
+concurrency:
+  group: atlas-s9-private-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/atlas/s9-private-deploy-20261218'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: atlas-s9-private-deploy
+    steps:
+      - name: Checkout exact private candidate
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: giovannifidel-collab/hive-alveare
+          ref: ba3ee0bbc172d5e0700ed2f342e30c388ee420a4
+          token: ${{ secrets.PFARMA_SOURCE_TOKEN }}
+          persist-credentials: false
+      - name: Verify exact candidate and isolated configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = ba3ee0bbc172d5e0700ed2f342e30c388ee420a4
+          cd ops/queen/s9
+          node -e 'const c=JSON.parse(require("fs").readFileSync("wrangler.s9.jsonc")); if(c.name!=="hive-s9-private-verifier"||c.main!=="safe-ci-service.mjs"||c.workers_dev!==false||c.preview_urls!==false||!Array.isArray(c.routes)||c.routes.length!==0||Object.keys(c).sort().join(",")!=="compatibility_date,compatibility_flags,main,name,preview_urls,routes,workers_dev") process.exit(1)'
+          npm ci --no-audit --no-fund
+      - name: Deploy exclusively private verifier
+        working-directory: ops/queen/s9
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.ATLAS_S9_DEPLOY }}
+          CLOUDFLARE_ACCOUNT_ID: 6f6de52331e398c395d3de97c83011cd
+        run: |
+          set -euo pipefail
+          test -n "$CLOUDFLARE_API_TOKEN"
+          npx --yes wrangler@4.54.0 deploy --config wrangler.s9.jsonc
+          printf 'Verified source commit: %s\n' "$(git rev-parse HEAD)"
