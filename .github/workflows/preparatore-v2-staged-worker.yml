@@ -14,7 +14,6 @@ jobs:
     timeout-minutes: 2
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Verify native delivery and pinned workflow bytes
         env:
@@ -70,7 +69,8 @@ jobs:
           unset GH_TOKEN
           printf 'STAGING_TRANSPORT_CANARY_OK relay=%s\n' "$GITHUB_SHA"
       - name: Request the isolated synthetic proposal
-        if: vars.PHOTO_AI_PREVIEW_EDGE_ARMED == 'true'
+        # Leave off until an authorized operator qualifies one exact fixture delivery.
+        if: ${{ false }}
         env:
           PHOTO_EDGE: ${{ secrets.PHOTO_AI_PREVIEW_EDGE_URL }}
         shell: bash
