@@ -14,6 +14,7 @@ jobs:
     timeout-minutes: 2
     permissions:
       contents: read
+      id-token: write
     steps:
       - name: Verify native delivery and pinned workflow bytes
         env:
@@ -68,3 +69,24 @@ jobs:
           [[ "$actual_dispatcher" == "$dispatcher_blob" ]] || deny dispatcher_pin
           unset GH_TOKEN
           printf 'STAGING_TRANSPORT_CANARY_OK relay=%s\n' "$GITHUB_SHA"
+      - name: Request the isolated synthetic proposal
+        if: vars.PHOTO_AI_PREVIEW_EDGE_ARMED == 'true'
+        env:
+          PHOTO_EDGE: ${{ secrets.PHOTO_AI_PREVIEW_EDGE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${PHOTO_EDGE:-}" =~ ^https://[a-z0-9]{20}\.supabase\.co/functions/v1/foto-ai-staging-fixture-v1$ ]]
+          job=$(jq -er '.client_payload.job_id' "$GITHUB_EVENT_PATH" 2>/dev/null)
+          [[ "$job" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]
+          [[ "$ACTIONS_ID_TOKEN_REQUEST_URL" == https://*.actions.githubusercontent.com/* ]]
+          token=$(curl -fsS --max-time 10 --proto '=https' -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pfarma-foto-ai-synthetic-staging-v1" | jq -er '.value')
+          printf '::add-mask::%s\n' "$token"
+          status=$(
+            jq -cn --arg id "$job" --arg revision "$GITHUB_SHA" '{job_id:$id,relay_revision:$revision}' |
+            curl -fsS --max-time 24 --proto '=https' -X POST -H "Authorization: Bearer $token" -H Content-Type:application/json --data-binary @- "$PHOTO_EDGE" 2>/dev/null |
+            jq -er '.outcome'
+          )
+          unset token job PHOTO_EDGE
+          [[ "$status" == synthetic_proposal_ready ]]
+          printf 'STAGING_SYNTHETIC_PROPOSAL_READY relay=%s\n' "$GITHUB_SHA"
