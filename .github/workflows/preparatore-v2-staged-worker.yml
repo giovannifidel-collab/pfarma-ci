@@ -1,0 +1,92 @@
+# Inert factory artifact. Copy to the Relay workflow path only after Work review.
+# This qualifies native delivery of an explicitly preselected synthetic job only.
+# It cannot read images, claim jobs, call a provider, or run the product worker.
+name: Preparatore V2 staging transport canary
+run-name: Protected Preview transport canary
+on:
+  repository_dispatch:
+    types: [preparatore-v2-staged-request]
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Verify native delivery and pinned workflow bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKER_BLOB: ${{ vars.PHOTO_AI_PREVIEW_WORKER_BLOB }}
+          CANARY_JOB_SHA256: ${{ vars.PHOTO_AI_PREVIEW_CANARY_JOB_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          deny() { printf 'Staging transport rejected: %s\n' "$1" >&2; exit 1; }
+          repo=giovannifidel-collab/pfarma-ci
+          ref=refs/heads/main
+          actor='github-actions[bot]'
+          actor_id=41898282
+          repo_id=1308677897
+          worker=.github/workflows/preparatore-v2-staged-worker.yml
+          dispatcher=.github/workflows/preparatore-v2-staged-dispatch.yml
+          dispatcher_blob=22992a32aa4fbc51542495ec179aa0bee9dff35d
+
+          [[ "$GITHUB_REPOSITORY" == "$repo" && "$GITHUB_REPOSITORY_ID" == "$repo_id" &&
+             "$GITHUB_API_URL" == https://api.github.com && "$GITHUB_SERVER_URL" == https://github.com &&
+             "$GITHUB_REF" == "$ref" && "$GITHUB_EVENT_NAME" == repository_dispatch &&
+             "$GITHUB_WORKFLOW_REF" == "$repo/$worker@$ref" && "$GITHUB_RUN_ATTEMPT" == 1 &&
+             "$GITHUB_ACTOR" == "$actor" && "$GITHUB_ACTOR_ID" == "$actor_id" &&
+             "$GITHUB_TRIGGERING_ACTOR" == "$actor" ]] || deny context
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ && "$GITHUB_WORKFLOW_SHA" == "$GITHUB_SHA" ]] || deny revision
+          [[ -n "$GH_TOKEN" && "$WORKER_BLOB" =~ ^[a-f0-9]{40}$ &&
+             "$CANARY_JOB_SHA256" =~ ^[a-f0-9]{64}$ ]] || deny configuration
+          [[ -r "$GITHUB_EVENT_PATH" ]] || deny payload
+
+          job=$(jq -res --arg repo "$repo" --arg actor "$actor" --arg sha "$GITHUB_SHA" \
+            --argjson aid "$actor_id" --argjson rid "$repo_id" '
+            select(length == 1) | .[0] |
+            select(type == "object" and .action == "preparatore-v2-staged-request" and
+              .repository.full_name == $repo and .repository.id == $rid and
+              .sender.login == $actor and .sender.id == $aid) |
+            .client_payload |
+            select(type == "object" and (keys == ["job_id", "relay_revision"]) and
+              .relay_revision == $sha and (.job_id | type == "string" and length == 36 and
+                test("^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$"))) |
+            .job_id' "$GITHUB_EVENT_PATH" 2>/dev/null) || deny payload
+          digest=$(printf %s "$job" | sha256sum | cut -d' ' -f1)
+          [[ "$digest" == "$CANARY_JOB_SHA256" ]] || deny canary_id
+          unset job digest
+
+          actual_worker=$(gh api --hostname github.com --method GET \
+            "repos/$repo/contents/$worker?ref=$GITHUB_SHA" --jq .sha 2>/dev/null) || deny worker_unavailable
+          [[ "$actual_worker" == "$WORKER_BLOB" ]] || deny worker_pin
+          actual_dispatcher=$(gh api --hostname github.com --method GET \
+            "repos/$repo/contents/$dispatcher?ref=$GITHUB_SHA" --jq .sha 2>/dev/null) || deny dispatcher_unavailable
+          [[ "$actual_dispatcher" == "$dispatcher_blob" ]] || deny dispatcher_pin
+          unset GH_TOKEN
+          printf 'STAGING_TRANSPORT_CANARY_OK relay=%s\n' "$GITHUB_SHA"
+      - name: Request the isolated synthetic proposal
+        if: vars.PHOTO_AI_PREVIEW_EDGE_ARMED == 'true'
+        env:
+          PHOTO_EDGE: ${{ secrets.PHOTO_AI_PREVIEW_EDGE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${PHOTO_EDGE:-}" =~ ^https://[a-z0-9]{20}\.supabase\.co/functions/v1/foto-ai-staging-fixture-v1$ ]]
+          job=$(jq -er '.client_payload.job_id' "$GITHUB_EVENT_PATH" 2>/dev/null)
+          [[ "$job" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]
+          [[ "$ACTIONS_ID_TOKEN_REQUEST_URL" == https://*.actions.githubusercontent.com/* ]]
+          token=$(curl -fsS --max-time 10 --proto '=https' -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=pfarma-foto-ai-synthetic-staging-v1" | jq -er '.value')
+          printf '::add-mask::%s\n' "$token"
+          status=$(
+            jq -cn --arg id "$job" --arg revision "$GITHUB_SHA" '{job_id:$id,relay_revision:$revision}' |
+            curl -fsS --max-time 24 --proto '=https' -X POST -H "Authorization: Bearer $token" -H Content-Type:application/json --data-binary @- "$PHOTO_EDGE" 2>/dev/null |
+            jq -er '.outcome'
+          )
+          unset token job PHOTO_EDGE
+          [[ "$status" == synthetic_proposal_ready ]]
+          printf 'STAGING_SYNTHETIC_PROPOSAL_READY relay=%s\n' "$GITHUB_SHA"

@@ -1,0 +1,54 @@
+name: Preparatore V2 Preview
+run-name: Protected Preview delivery
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: Opaque UUID v4
+        required: true
+        type: string
+permissions: {}
+jobs:
+  verify:
+    if: github.repository == 'giovannifidel-collab/pfarma-ci' && github.ref == 'refs/heads/main' && github.run_attempt == 1 && github.actor == 'giovannifidel-collab'
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    permissions:
+      contents: read
+    outputs:
+      group: ${{ steps.validate.outputs.group }}
+    steps:
+      - id: validate
+        env:
+          JOB: ${{ inputs.job_id }}
+          PIN: ${{ vars.PHOTO_AI_PREVIEW_WORKER_BLOB }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$JOB" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]
+          [[ "$PIN" =~ ^[a-f0-9]{40}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/preparatore-v2-staged-worker.yml?ref=$GITHUB_SHA" --jq .sha)" = "$PIN"
+          printf 'group=%s\n' "$(printf %s "$JOB" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+  forward:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    concurrency:
+      group: preview-dispatch-${{ needs.verify.outputs.group }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    steps:
+      - name: Send only to the reviewed staging receiver
+        env:
+          JOB: ${{ inputs.job_id }}
+          PIN: ${{ vars.PHOTO_AI_PREVIEW_WORKER_BLOB }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$PIN" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$JOB" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/preparatore-v2-staged-worker.yml?ref=main" --jq .sha)" = "$PIN"
+          jq -cn --arg id "$JOB" --arg revision "$GITHUB_SHA" '{event_type:"preparatore-v2-staged-request",client_payload:{job_id:$id,relay_revision:$revision}}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" --input - --silent
