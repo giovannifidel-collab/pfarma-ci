@@ -42,6 +42,7 @@ jobs:
           .github/workflows/queen-s10-world-clock-source-ci.yml
           .github/workflows/queen-s10-world-heartbeat-source-ci.yml
           ops/queen/s10/tests/relay-cycle.test.mjs
+          tools/validate_public_repo.py
           WORLD_SCOPE
           then
             test ! -e .github/workflows/hive-field-world-overlay.yml
