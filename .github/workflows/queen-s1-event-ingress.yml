@@ -264,11 +264,39 @@ jobs:
           umask 077
           python3 queen-private/ops/queen/developer-wake/read-free-quota.py
 
+      - name: Identify automatic World calls eligible for monthly quota pause
+        id: quota
+        if: github.event_name == 'repository_dispatch' && github.ref == 'refs/heads/main' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
+        shell: bash
+        env:
+          EVENT_JSON: ${{ steps.event.outputs.json }}
+          ROUTE: ${{ steps.route.outputs.json }}
+        run: |
+          set -euo pipefail
+          if jq -e '.action=="world.update" or .action=="queen.cognitive_cycle"' <<<"$ROUTE" >/dev/null &&
+             jq -e '(.type=="world.state.changed" or .type=="queen.cycle.continue") and
+                    .payload.source=="hive-world-sync" and
+                    (.correlation_id|test("^world-[0-9]+-[0-9]+$")) and
+                    (.payload.world_fingerprint|test("^[0-9a-f]{64}$"))' <<<"$EVENT_JSON" >/dev/null; then
+            echo "month=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check marker only, never extract cached files
+        if: steps.quota.outputs.month != ''
+        id: paused
+        uses: actions/cache/restore@v4
+        with:
+          path: .s1-neon-quota
+          key: s1-neon-quota-v1-${{ steps.quota.outputs.month }}
+          lookup-only: true
+
       - name: Execute durable action only after repository_dispatch
         if: github.event_name == 'repository_dispatch' && steps.s95.outputs.handled != 'true' && steps.standing.outputs.handled != 'true'
         id: durable
         shell: bash
         env:
+          QUOTA_HIT: ${{ steps.paused.outputs.cache-hit }}
+          QUOTA_MONTH: ${{ steps.quota.outputs.month }}
           ROUTE: ${{ steps.route.outputs.json }}
           EVENT_JSON: ${{ steps.event.outputs.json }}
           HIVE_BASE_URL: ${{ secrets.HIVE_BASE_URL }}
@@ -319,8 +347,21 @@ jobs:
               if [[ -n "${HIVE_RUNTIME_BEARER_TOKEN:-}" ]]; then
                 args+=(-H "Authorization: Bearer $HIVE_RUNTIME_BEARER_TOKEN")
               fi
+              if [[ -n "$QUOTA_MONTH" && "$QUOTA_HIT" == true ]]; then
+                echo "::error::S1_WORLD_DEFERRED_NEON_QUOTA month=$QUOTA_MONTH"
+                exit 32
+              fi
               CODE="$(curl "${args[@]}" "$BASE/api/queen-state" -d "$BODY")"
-              test "$CODE" = '200' || { echo "S1_DURABLE_ACTION_HTTP=$CODE"; cat /tmp/queen-durable-body || true; exit 30; }
+              if [[ "$CODE" != 200 ]]; then
+                echo "S1_DURABLE_ACTION_HTTP=$CODE"
+                if [[ "$CODE" == 402 && -n "$QUOTA_MONTH" ]] &&
+                   jq -e '.error=="Neon Data API 402" and (.details.message|strings|test("exceeded the quota";"i"))' /tmp/queen-durable-body >/dev/null 2>&1; then
+                  printf '%s\n' "$QUOTA_MONTH" > .s1-neon-quota
+                  echo "save_pause=true" >> "$GITHUB_OUTPUT"
+                fi
+                rm -f /tmp/queen-durable-body
+                exit 30
+              fi
               jq -e '.ok == true' /tmp/queen-durable-body >/dev/null
               if [ "$ACTION" = queen.cognitive_cycle ] && jq -e '.kind=="queen.convergence.review.verified"' <<<"$DATA" >/dev/null; then
                 jq -e '.state.convergence_review.review_verified==true' /tmp/queen-durable-body >/dev/null
@@ -414,6 +455,13 @@ jobs:
               ;;
           esac
           echo "complete=true" >> "$GITHUB_OUTPUT"
+
+      - name: Persist month marker after confirmed Neon quota failure
+        if: failure() && steps.durable.outputs.save_pause == 'true' && steps.quota.outputs.month != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .s1-neon-quota
+          key: s1-neon-quota-v1-${{ steps.quota.outputs.month }}
 
       - name: Checkout exact Field review source
         if: steps.durable.outputs.review_build_claimed == 'true'
