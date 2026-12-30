@@ -71,6 +71,7 @@ AUDITED_STATIC_BLOBS = {
     PurePosixPath("hive-field/.repo-marker6"): "9b387b08e669310e8db459b941b1d2d8a03ee346",
     PurePosixPath("hive-field/README.tmp2"): "b521bf67a6cf584392e30d848212482a7395bbdf",
     PurePosixPath("hive-field/README.tmp3"): "cae01f116d39cff5e6e8bdd0cb9248222f469a8f",
+    PurePosixPath("ops/queen/s1/tests/neon-quota.py"): "f3a2165ffe3def3cfea298a20a1ee507e709273f",
     PurePosixPath("ops/queen-public-runner/README.md"): "e93dfba1fcc6bf5e50eea32c6fa5f2c16754bb95",
     PurePosixPath("ops/queen/s10/tests/world-observation-publication.test.mjs"): "74f9674154117476794b9b1dada1e3babe43a762",
     PurePosixPath("ops/queen/s10/world-clock/README.md"): "a8519a24ac110b6e838595a9785747a466704145",
@@ -79,10 +80,12 @@ AUDITED_STATIC_BLOBS = {
     PurePosixPath("ops/queen/s10/world-clock/wrangler.disabled.jsonc"): "6efd8185aa8e7fb3eba57036d9213d6ae00f720c",
     PurePosixPath("ops/queen/s10/world-clock/wrangler.jsonc"): "35bcb735bd7ad7b2d8e52522267c136bbac1a025",
     PurePosixPath("ops/queen/s10/world-observation-publication.mjs"): "93721fb086fedfce74926d1a03f5826a3530dc03",
-    PurePosixPath("ops/queen/s9/relay-standing-safe-observer.mjs"): "6f4b7c3373349de9fdecfbfd5a22f71df3cbe578",
+    PurePosixPath("ops/queen/s9/relay-standing-safe-ci.mjs"): "eab2ce2d92327d4049bf817708f4503c25de79f1",
+    PurePosixPath("ops/queen/s9/relay-standing-safe-observer.mjs"): "04e1b485b96069580d033ebab1e909a4fb182bb9",
+    PurePosixPath("ops/queen/s9/tests/relay-standing-safe-ci.test.mjs"): "a1dd6e5540be6efa2fcbaca50b76e4f39339fed7",
+    PurePosixPath("ops/queen/s9/tests/relay-standing-safe-observer.test.mjs"): "56543d886eb842a3d6a2fc4073b26297ac3ff499",
     PurePosixPath("ops/queen/s9/relay-verified-receipt-bridge.mjs"): "d830657ff135745603bf6301b5cc9f4ebe672b6c",
     PurePosixPath("ops/queen/s9/relay-verified-receipt-bridge.test.mjs"): "07ea87474a680d7e266c55c0edfece74adc72fbb",
-    PurePosixPath("ops/queen/s9/tests/relay-standing-safe-observer.test.mjs"): "c81a914f8d1d3def240f6c35b00acd53c3a047c9",
     PurePosixPath("razzo/gio_os_build/source_pack_worker_v2.sh"): "997e4e09c0d1e25483946bff15438108b6cbdaa2",
 }
 AUDITED_STATE_FILES = {PurePosixPath("hive-world-state.json"), PurePosixPath("gio-os-state.json")}
