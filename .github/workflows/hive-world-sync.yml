@@ -128,9 +128,22 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
+      - name: Check out HIVE Field authoritative source
+        id: field_source
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: giovannifidel-collab/hive-field
+          ref: main
+          token: ${{ secrets.GIOCHEM_SOURCE_TOKEN || secrets.PFARMA_SOURCE_TOKEN }}
+          path: _sources/hive-field
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Build sanitized authoritative world snapshot
         shell: bash
         env:
+          OUTCOME_FIELD: ${{ steps.field_source.outcome }}
           OUTCOME_HIVE: ${{ steps.hive_source.outcome }}
           OUTCOME_GIOCHEM: ${{ steps.giochem_source.outcome }}
           OUTCOME_PFARMA: ${{ steps.pfarma_source.outcome }}
@@ -189,7 +202,13 @@ jobs:
               provenance:ok?'PRIVATE_SOURCE_SANITIZED_SNAPSHOT':'SANITIZED_STATE_UNAVAILABLE'
             };
           };
-          async function probe(url,{token=null,role='primary',parseJson=false}={}){
+          // Root tree records include modes and recursive tree IDs, even on a shallow checkout.
+          // Keep the real commit in provenance. Only the semantic comparison uses this digest.
+          const relayTree=cp.execFileSync('git',['ls-tree','-z','HEAD'],{maxBuffer:16*1024*1024})
+            .toString('latin1').split('\0').filter(row=>row.slice(row.indexOf('\t')+1)!=='hive-world-state.json').join('\0');
+          if(!relayTree.length)throw Error('Missing relay source tree');
+          const relayDigest=crypto.createHash('sha256').update(relayTree,'latin1').digest('hex');
+          async function probe(url,{token=null,role='primary',parseJson=false,strict=false}={}){
             const started=Date.now();
             try{
               const headers={'user-agent':'HIVE-Queen-World-Sync'};
@@ -202,7 +221,7 @@ jobs:
                   summary={status:j.status??null,version:j.version??null};
                 }catch{}
               }else{try{await r.body?.cancel()}catch{}}
-              return {url,role,reachable:r.status<500,http_status:r.status,latency_ms:Date.now()-started,summary,observed_at:generatedAt};
+              return {url,role,reachable:strict?(r.status>=200&&r.status<400):r.status<500,http_status:r.status,latency_ms:Date.now()-started,summary,observed_at:generatedAt};
             }catch(error){
               return {url,role,reachable:false,http_status:null,latency_ms:Date.now()-started,error:String(error?.message||error).slice(0,160),observed_at:generatedAt};
             }
@@ -247,6 +266,11 @@ jobs:
                 source:{kind:'hive-strategic-state',available:true,sha:null,observed_at:generatedAt,provenance:'HIVE_CONTROL_PLANE'},
                 runtime:[],sync_depth:'control-state'
               },
+              'hive-field':{
+                source:source('hive-field','giovannifidel-collab/hive-field','main',process.env.OUTCOME_FIELD),
+                runtime:[await probe('https://hive-field-v8.vercel.app/',{role:'primary',strict:true})],
+                sync_depth:'source+runtime+field-control-state'
+              },
               razzo:{
                 source:{kind:'github-public-fabric',repo:'giovannifidel-collab/pfarma-ci',ref:'main',available:true,sha:git('.',['rev-parse','HEAD']),observed_at:generatedAt,provenance:'PUBLIC_CI_FABRIC'},
                 runtime:[],sync_depth:'fabric+ci+resource-state'
@@ -268,7 +292,7 @@ jobs:
                   repo:p.source?.repo??null,
                   ref:p.source?.ref??null,
                   available:p.source?.available===true,
-                  sha:p.source?.sha??null,
+                  sha:slug==='razzo'?relayDigest:(p.source?.sha??null),
                   version:p.source?.version??null,
                   progress:p.source?.progress??null,
                   provenance:p.source?.provenance??null

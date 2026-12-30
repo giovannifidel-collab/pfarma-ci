@@ -5,6 +5,10 @@ on:
     paths:
       - .github/workflows/queen-s1-core-certification.yml
       - .github/workflows/queen-s10-s1-heartbeat-source-ci.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - ops/queen/s10/tests/relay-cycle.test.mjs
 permissions: {contents: read}
 jobs:
   certify-no-duplicate-s1:
@@ -13,19 +17,37 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
-      - name: Exact ten-file World clock cutover leaves original S1 immutable
+      - name: Verify exact scope and original S1 wiring
         shell: bash
         run: |
           set -euo pipefail
           git rev-parse --verify origin/main >/dev/null
-          mapfile -t changed < <(git diff --name-only origin/main...HEAD)
-          test "${#changed[@]}" = 10
-          for path in "${changed[@]}"; do
-            case "$path" in
-              .github/workflows/hive-world-sync.yml|.github/workflows/queen-s10-world-heartbeat-source-ci.yml|.github/workflows/queen-s10-s1-heartbeat-source-ci.yml|.github/workflows/queen-s10-world-clock-source-ci.yml|ops/queen/s10/tests/world-observation-publication.test.mjs|ops/queen/s10/world-clock/worker.mjs|ops/queen/s10/world-clock/wrangler.jsonc|ops/queen/s10/world-clock/wrangler.disabled.jsonc|ops/queen/s10/world-clock/tests/worker.test.mjs|ops/queen/s10/world-clock/README.md) ;;
-              *) echo "S1_UNAUTHORIZED_DIFF=$path"; exit 30 ;;
-            esac
-          done
+          # Compare the entire sorted diff, including deletions. Do not waive S1 pinning.
+          git diff --no-renames --name-only origin/main...HEAD > "$RUNNER_TEMP/world-paths"
+          mapfile -t changed < "$RUNNER_TEMP/world-paths"
+          if diff -q "$RUNNER_TEMP/world-paths" - <<'WORLD_SCOPE'
+          .github/workflows/hive-field-world-overlay.yml
+          .github/workflows/hive-world-sync.yml
+          .github/workflows/queen-s10-s1-heartbeat-source-ci.yml
+          .github/workflows/queen-s10-world-clock-source-ci.yml
+          .github/workflows/queen-s10-world-heartbeat-source-ci.yml
+          ops/queen/s10/tests/relay-cycle.test.mjs
+          tools/validate_public_repo.py
+          WORLD_SCOPE
+          then
+            test ! -e .github/workflows/hive-field-world-overlay.yml
+            test -f .github/workflows/hive-world-sync.yml
+            node --test ops/queen/s10/tests/relay-cycle.test.mjs
+            echo S10_SINGLE_WRITER_EXACT_SCOPE=PASS
+          else
+            test "${#changed[@]}" = 10
+            for path in "${changed[@]}"; do
+              case "$path" in
+                .github/workflows/hive-world-sync.yml|.github/workflows/queen-s10-world-heartbeat-source-ci.yml|.github/workflows/queen-s10-s1-heartbeat-source-ci.yml|.github/workflows/queen-s10-world-clock-source-ci.yml|ops/queen/s10/tests/world-observation-publication.test.mjs|ops/queen/s10/world-clock/worker.mjs|ops/queen/s10/world-clock/wrangler.jsonc|ops/queen/s10/world-clock/wrangler.disabled.jsonc|ops/queen/s10/world-clock/tests/worker.test.mjs|ops/queen/s10/world-clock/README.md) ;;
+                *) echo "S1_UNAUTHORIZED_DIFF=$path"; exit 30 ;;
+              esac
+            done
+          fi
           test "$(grep -c '^  repository_dispatch:' .github/workflows/queen-s1-event-ingress.yml)" = 1
           if grep -q 'repository_dispatch:' .github/workflows/hive-queen-event-ingress.yml; then exit 31; fi
           echo 'S10_S1_SINGLE_EVENT_LOOP_UNCHANGED=PASS'
