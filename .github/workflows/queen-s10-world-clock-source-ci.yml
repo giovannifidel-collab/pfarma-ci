@@ -12,6 +12,8 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - .github/workflows/hive-field-world-overlay.yml
+      - ops/queen/s10/tests/relay-cycle.test.mjs
       - .github/workflows/hive-world-sync.yml
       - .github/workflows/queen-s10-world-clock-source-ci.yml
       - .github/workflows/queen-s10-world-heartbeat-source-ci.yml
@@ -27,40 +29,57 @@ jobs:
       - name: Checkout source with no persistent credentials
         uses: actions/checkout@v4
         with: {fetch-depth: 0, persist-credentials: false}
-      - name: Require exactly ten approved files, no S1 or Neon writer modifications
+      - name: Verify exact World or historical scope without S1 changes
         shell: bash
         run: |
           set -euo pipefail
           git rev-parse --verify origin/main >/dev/null
-          mapfile -t changed < <(git diff --name-only origin/main...HEAD)
-          source_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
-          if [ "$source_branch" = "fix/s10-world-clock-pages-single-arbiter-20261120" ] || [ "$source_branch" = "fix/s10-world-clock-transport-diagnostic-20261120" ] || [ "$source_branch" = "fix/s10-worker-cloudflare-manual-redirect-20261120" ]; then
-            test "${#changed[@]}" -eq 3
-            for file in "${changed[@]}"; do
-              case "$file" in
-                .github/workflows/queen-s10-world-clock-source-ci.yml|ops/queen/s10/world-clock/worker.mjs|ops/queen/s10/world-clock/tests/worker.test.mjs) ;;
-                *) echo "S10_CLOCK_REPAIR_OUTSIDE_EXACT_THREE=$file"; exit 32 ;;
-              esac
-            done
-            echo S10_CLOCK_EXACT_THREE_SOURCE_ONLY_WORKER_BROKER_REPAIR=PASS
+          # Compare the entire sorted diff, including deletions. Do not waive S1 pinning.
+          git diff --no-renames --name-only origin/main...HEAD > "$RUNNER_TEMP/world-paths"
+          mapfile -t changed < "$RUNNER_TEMP/world-paths"
+          if diff -q "$RUNNER_TEMP/world-paths" - <<'WORLD_SCOPE'
+          .github/workflows/hive-field-world-overlay.yml
+          .github/workflows/hive-world-sync.yml
+          .github/workflows/queen-s10-s1-heartbeat-source-ci.yml
+          .github/workflows/queen-s10-world-clock-source-ci.yml
+          .github/workflows/queen-s10-world-heartbeat-source-ci.yml
+          ops/queen/s10/tests/relay-cycle.test.mjs
+          WORLD_SCOPE
+          then
+            test ! -e .github/workflows/hive-field-world-overlay.yml
+            test -f .github/workflows/hive-world-sync.yml
+            node --test ops/queen/s10/tests/relay-cycle.test.mjs
+            echo S10_SINGLE_WRITER_EXACT_SCOPE=PASS
           else
-            test "${#changed[@]}" -eq 10
-            for file in "${changed[@]}"; do
-              case "$file" in
-                .github/workflows/hive-world-sync.yml|\
-                .github/workflows/queen-s10-world-clock-source-ci.yml|\
-                .github/workflows/queen-s10-world-heartbeat-source-ci.yml|\
-                .github/workflows/queen-s10-s1-heartbeat-source-ci.yml|\
-                ops/queen/s10/tests/world-observation-publication.test.mjs|\
-                ops/queen/s10/world-clock/worker.mjs|\
-                ops/queen/s10/world-clock/wrangler.jsonc|\
-                ops/queen/s10/world-clock/wrangler.disabled.jsonc|\
-                ops/queen/s10/world-clock/tests/worker.test.mjs|\
-                ops/queen/s10/world-clock/README.md) ;;
-                *) echo "S10_CLOCK_UNAUTHORIZED_DIFF=$file"; exit 31 ;;
-              esac
-            done
-            echo S10_CLOCK_EXACT_TEN_SOURCE_ONLY_PATHS=PASS
+            source_branch="${GITHUB_HEAD_REF:-$GITHUB_REF_NAME}"
+            if [ "$source_branch" = "fix/s10-world-clock-pages-single-arbiter-20261120" ] || [ "$source_branch" = "fix/s10-world-clock-transport-diagnostic-20261120" ] || [ "$source_branch" = "fix/s10-worker-cloudflare-manual-redirect-20261120" ]; then
+              test "${#changed[@]}" -eq 3
+              for file in "${changed[@]}"; do
+                case "$file" in
+                  .github/workflows/queen-s10-world-clock-source-ci.yml|ops/queen/s10/world-clock/worker.mjs|ops/queen/s10/world-clock/tests/worker.test.mjs) ;;
+                  *) echo "S10_CLOCK_REPAIR_OUTSIDE_EXACT_THREE=$file"; exit 32 ;;
+                esac
+              done
+              echo S10_CLOCK_EXACT_THREE_SOURCE_ONLY_WORKER_BROKER_REPAIR=PASS
+            else
+              test "${#changed[@]}" -eq 10
+              for file in "${changed[@]}"; do
+                case "$file" in
+                  .github/workflows/hive-world-sync.yml|\
+                  .github/workflows/queen-s10-world-clock-source-ci.yml|\
+                  .github/workflows/queen-s10-world-heartbeat-source-ci.yml|\
+                  .github/workflows/queen-s10-s1-heartbeat-source-ci.yml|\
+                  ops/queen/s10/tests/world-observation-publication.test.mjs|\
+                  ops/queen/s10/world-clock/worker.mjs|\
+                  ops/queen/s10/world-clock/wrangler.jsonc|\
+                  ops/queen/s10/world-clock/wrangler.disabled.jsonc|\
+                  ops/queen/s10/world-clock/tests/worker.test.mjs|\
+                  ops/queen/s10/world-clock/README.md) ;;
+                  *) echo "S10_CLOCK_UNAUTHORIZED_DIFF=$file"; exit 31 ;;
+                esac
+              done
+              echo S10_CLOCK_EXACT_TEN_SOURCE_ONLY_PATHS=PASS
+            fi
           fi
       - name: Worker and original World semantic clock negative tests
         shell: bash
